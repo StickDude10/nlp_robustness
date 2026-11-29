@@ -1,0 +1,37 @@
+# Virtual environments and Python cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local safety backups (do not push)
+outputs_backup_*/
+
+# Large row-level prediction dumps (regenerate via experiment scripts if needed)
+outputs/*/*_predictions.csv
+outputs/transformer/*/
+
+# Local-only documents, slides, and notes (do not push)
+*.docx
+*.pdf
+*.pptx
+main.tex
+PROJECT_HANDOFF.md
+
+# LaTeX intermediate build files
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

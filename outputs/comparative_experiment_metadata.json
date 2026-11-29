@@ -1,0 +1,39 @@
+{
+  "models_executed": {
+    "logreg": "One-vs-Rest Logistic Regression with liblinear, class-balanced",
+    "svm": "LinearSVC, class-balanced",
+    "bilstm": "word-level bidirectional LSTM with packed sequences and validation early stopping (up to 12 epochs)"
+  },
+  "languages": [
+    "English",
+    "Hindi",
+    "Marathi"
+  ],
+  "full_cleaned_train_test_splits": true,
+  "classical_features": "character TF-IDF n-grams 2-4, max_features=3000",
+  "severity_levels": {
+    "0": "clean",
+    "1": "mild",
+    "2": "moderate",
+    "3": "severe"
+  },
+  "perturbations": [
+    "spelling",
+    "repetition",
+    "code_mixing",
+    "informal",
+    "romanization (Hindi/Marathi only)"
+  ],
+  "total_results": 135,
+  "clean_baselines": 9,
+  "perturbed_conditions": 126,
+  "transformer_status": "mBERT runner (bert-base-multilingual-cased) updated, optimized (dynamic padding, val checkpointing), and smoke-tested on CPU; full-split training deferred due to multi-hour CPU-only runtime (~2-8h per language on 5.8 GB RAM).",
+  "limitations": [
+    "BiLSTM is scratch-trained without pretrained word embeddings.",
+    "Code-mixing and informal variants use a small manual lexicon; coverage is uneven (e.g., 19.7% English informal).",
+    "Romanization uses Unidecode, not native-speaker-validated transliteration.",
+    "Synthetic spelling and repetition perturbations may not represent naturally occurring errors.",
+    "Multi-seed CI analysis covers classical models (5 seeds); BiLSTM uses seed 42.",
+    "Datasets differ in source, domain, collection and annotation; cross-language clean-score comparisons are confounded."
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "model": "word-level bidirectional LSTM (pack_padded_sequence + val early stopping)",
+  "max_epochs": 12,
+  "patience": 3,
+  "best_epoch": 8,
+  "best_val_macro_f1": 0.6281593663116984,
+  "val_history": [
+    {
+      "epoch": 1,
+      "val_macro_f1": 0.5313350472963454,
+      "loss": 1.0121437518492988
+    },
+    {
+      "epoch": 2,
+      "val_macro_f1": 0.5692187164870504,
+      "loss": 0.8923045215399369
+    },
+    {
+      "epoch": 3,
+      "val_macro_f1": 0.5834326634981186,
+      "loss": 0.848584780226583
+    },
+    {
+      "epoch": 4,
+      "val_macro_f1": 0.5811655893866975,
+      "loss": 0.8265391925106877
+    },
+    {
+      "epoch": 5,
+      "val_macro_f1": 0.5902059591619185,
+      "loss": 0.7951047679652339
+    },
+    {
+      "epoch": 6,
+      "val_macro_f1": 0.5754804836684765,
+      "loss": 0.7802864805511807
+    },
+    {
+      "epoch": 7,
+      "val_macro_f1": 0.6120174129999089,
+      "loss": 0.7564557803713757
+    },
+    {
+      "epoch": 8,
+      "val_macro_f1": 0.6281593663116984,
+      "loss": 0.7431381487328074
+    },
+    {
+      "epoch": 9,
+      "val_macro_f1": 0.6039153789111403,
+      "loss": 0.7263061948444532
+    },
+    {
+      "epoch": 10,
+      "val_macro_f1": 0.62075279370842,
+      "loss": 0.7114131632058517
+    },
+    {
+      "epoch": 11,
+      "val_macro_f1": 0.62249473436689,
+      "loss": 0.6955883438172548
+    }
+  ],
+  "batch_size": 256,
+  "embedding_dim": 64,
+  "hidden_size_per_direction": 64,
+  "max_sequence_length": 64,
+  "vocabulary_size": 3228,
+  "train_examples": 11636,
+  "val_examples": 1475,
+  "test_examples": 1497,
+  "device": "CPU",
+  "seed": 42,
+  "duration_seconds": 269.4,
+  "limitations": [
+    "Scratch-trained word-level BiLSTM without pretrained word embeddings.",
+    "Early stopping uses validation Macro-F1 with fixed architecture capacity."
+  ]
+}

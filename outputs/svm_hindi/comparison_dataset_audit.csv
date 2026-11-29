@@ -1,0 +1,4 @@
+language,split,raw_rows,clean_rows,removed_rows,conflicting_text_groups
+Hindi,train,6604,6468,136,20
+Hindi,val,734,730,4,0
+Hindi,test,1835,1827,8,2

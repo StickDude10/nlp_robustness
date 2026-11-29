@@ -1,0 +1,31 @@
+{
+  "models": [
+    "logreg"
+  ],
+  "languages": [
+    "Hindi"
+  ],
+  "vectorizer": "character TF-IDF n-grams 2-4, max_features=3000",
+  "seed": 42,
+  "full_cleaned_train_and_test_splits": true,
+  "severity_levels": {
+    "1": "mild",
+    "2": "moderate",
+    "3": "severe"
+  },
+  "perturbations": [
+    "spelling",
+    "repetition",
+    "code_mixing",
+    "informal",
+    "romanization (Hindi/Marathi only)"
+  ],
+  "duration_seconds": 19.5,
+  "limitations": [
+    "Synthetic perturbations require native-speaker validation.",
+    "Code-mixing uses a small manually defined sentiment lexicon.",
+    "Informal variants are synthetic proxies, not corpus-derived distributions.",
+    "One seed; no transformer or LSTM in this classical runner.",
+    "Datasets differ in source/domain/annotation and are not directly matched."
+  ]
+}

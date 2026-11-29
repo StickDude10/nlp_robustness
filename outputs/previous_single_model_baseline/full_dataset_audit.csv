@@ -1,0 +1,10 @@
+language,split,raw_rows,clean_rows,removed_rows,conflicting_text_groups_in_split,class_counts
+English,train,45615,45583,32,3,"{""neutral"": 20653, ""positive"": 17839, ""negative"": 7091}"
+English,val,2000,2000,0,0,"{""neutral"": 869, ""positive"": 819, ""negative"": 312}"
+English,test,12284,12282,2,1,"{""neutral"": 5936, ""negative"": 3971, ""positive"": 2375}"
+Hindi,train,6604,6468,136,20,"{""negative"": 2384, ""positive"": 2078, ""neutral"": 2006}"
+Hindi,val,734,730,4,0,"{""negative"": 259, ""neutral"": 236, ""positive"": 235}"
+Hindi,test,1835,1827,8,2,"{""negative"": 694, ""positive"": 580, ""neutral"": 553}"
+Marathi,train,12000,11636,364,27,"{""negative"": 3962, ""neutral"": 3933, ""positive"": 3741}"
+Marathi,val,1500,1475,25,1,"{""neutral"": 496, ""negative"": 495, ""positive"": 484}"
+Marathi,test,1500,1497,3,0,"{""negative"": 500, ""neutral"": 499, ""positive"": 498}"

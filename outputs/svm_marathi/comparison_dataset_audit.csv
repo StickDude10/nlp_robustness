@@ -1,0 +1,4 @@
+language,split,raw_rows,clean_rows,removed_rows,conflicting_text_groups
+Marathi,train,12000,11636,364,27
+Marathi,val,1500,1475,25,1
+Marathi,test,1500,1497,3,0

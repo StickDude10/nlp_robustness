@@ -1,0 +1,32 @@
+{
+  "experiment": "full available cleaned train and test splits",
+  "seed": 42,
+  "model": "character TF-IDF (2-4 character n-grams, max_features=10000) + class-balanced LinearSVC",
+  "train_cap": null,
+  "test_cap": null,
+  "actual_training_examples": {
+    "English": 45583,
+    "Hindi": 6468,
+    "Marathi": 11636
+  },
+  "actual_test_examples": {
+    "English": 12282,
+    "Hindi": 1827,
+    "Marathi": 1497
+  },
+  "duration_seconds": 52.1,
+  "metrics": [
+    "accuracy",
+    "macro_precision",
+    "macro_recall",
+    "macro_f1"
+  ],
+  "notes": [
+    "All available cleaned training and test examples were used; no stratified cap or downsampling was applied.",
+    "Validation/development splits were audited but not used for training or final test evaluation.",
+    "Romanization uses Unidecode automatic transliteration and is not native-speaker validated.",
+    "Spelling and repetition transformations are synthetic.",
+    "One fixed random seed and one classical model family were used; no training-seed variance or transformer comparison is included.",
+    "Cross-language comparisons are confounded by dataset source, domain, annotation and class distribution."
+  ]
+}
