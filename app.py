@@ -199,6 +199,16 @@ CHART_INFO = [
         "Clean-Correct to Perturbed-Wrong Break Rate (Level 3)",
         "Shows the percentage of cleanly correct predictions broken under Level-3 perturbations across models.",
     ),
+    (
+        "comparison_lexicon_expansion.png",
+        "Limitation #5 Ablation: Original vs. Frequency-Expanded Lexicons",
+        "Raising English informal coverage from 19.7% to 81.1% reveals 2.4x–3.7x larger drops across LR, SVM, and mBERT.",
+    ),
+    (
+        "comparison_word_vs_charword_bilstm.png",
+        "Limitation #2 Ablation: Word BiLSTM vs. Char-CNN + Word BiLSTM",
+        "Subword Char-CNN boosts Hindi clean Macro-F1 (+0.042) and Hindi repetition resilience (+0.271), while Marathi shows train-size trade-offs.",
+    ),
 ]
 
 
@@ -302,6 +312,8 @@ def load_offline_artifacts():
         "phonetic_cmp": "phonetic_romanization_comparison.csv",
         "phonetic_collapse": "phonetic_romanization_collapse.csv",
         "phonetic_ms": "phonetic_romanization_multiseed.csv",
+        "lexicon_exp": "lexicon_expansion_comparison.csv",
+        "charword": "char_word_bilstm_comparison.csv",
     }
     for key, fname in files.items():
         path = OUTPUT_DIR / fname
@@ -1012,6 +1024,33 @@ with tab_bench:
                 "proving much of MuRIL's prior drop came from `Unidecode` consonant-cluster artifacts. Conversely, models lacking transliteration pretraining (`LR`, `SVM`, `BiLSTM`, `mBERT`) still collapse (`0.161–0.258` Hindi)."
             )
 
+        # 9. Lexicon Expansion Follow-Up (Addressing Limitation #5)
+        if "lexicon_exp" in artifacts:
+            st.divider()
+            st.markdown("**10. Corpus-Frequency Expanded Lexicon Ablation (`code_mixing` & `informal`, Level 3)**")
+            lex_sub = filter_df(artifacts["lexicon_exp"])
+            st.dataframe(format_df(lex_sub), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Expands manual lexicons using high-frequency cleaned training words (English informal `19.7%` → `81.1%` coverage; "
+                "code-mixing `41.3%` → `70.6%`; Hindi `73.1%`/`95.6%` → `90.7%`/`98.4%`; Marathi `80.5%`/`77.6%` → `87.0%`/`85.3%`). "
+                "Higher coverage exposes larger drops in English informal (`LR` `0.009` → `0.021`, `mBERT` `0.005` → `0.017`) and Hindi BiLSTM informal (`0.033`), "
+                "while `MuRIL` remains near-invariant on Marathi code-mixing (`0.008` drop) and informal (`-0.004`)."
+            )
+
+        # 10. Subword Char-CNN + Word BiLSTM Follow-Up (Addressing Limitation #2)
+        if "charword" in artifacts:
+            st.divider()
+            st.markdown("**11. Subword-Aware Char-CNN + Word BiLSTM vs. Word-Only BiLSTM**")
+            cw_all = artifacts["charword"]
+            cw_sub = cw_all if bench_lang == "All Languages" else cw_all[cw_all["language"] == bench_lang]
+            cw_l3 = cw_sub[cw_sub["severity"].isin([0, 3])]
+            st.dataframe(format_df(cw_l3), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Adds multi-kernel 1D Char-CNN features (`kernels 2,3,4`) to the word BiLSTM. "
+                "Clean Macro-F1 improves on English (`0.574` → `0.606`) and Hindi (`0.600` → `0.642`), and Hindi repetition resilience "
+                "jumps `+0.271` (`0.299` → `0.570`), yet Marathi clean/code-mixed scores drop (`0.638` → `0.603`) due to smaller clean Devanagari-only training variety."
+            )
+
         existing_charts = [(OUTPUT_DIR / fname, title, desc) for fname, title, desc in CHART_INFO if (OUTPUT_DIR / fname).exists()]
         if existing_charts:
             st.divider()
@@ -1030,8 +1069,8 @@ with st.expander("Methodology Notes & Limitations"):
         """
         - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
         - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
-        - **Romanization ablation (Limitation #4 addressed):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation ([run_phonetic_romanization_comparison.py](run_phonetic_romanization_comparison.py)) shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still fail similarly (`0.161–0.258` Hindi). Native-speaker validation of spontaneous social-media Romanization remains valuable future work.
-        - **Lexicon limitation:** `code_mixing` and `informal` substitutions rely on small manual lexicons with uneven coverage across languages.
+        - **Romanization ablation (Limitation #4 addressed):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation ([run_phonetic_romanization_comparison.py](run_phonetic_romanization_comparison.py)) shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still fail similarly (`0.161–0.258` Hindi). Native-speaker validation can be run directly using our blinded 90-item sheet (`outputs/human_eval_sheet.csv`).
+        - **Lexicon & Subword BiLSTM ablations (Limitations #2 & #5 addressed):** Follow-up experiments in [run_lexicon_expansion_comparison.py](run_lexicon_expansion_comparison.py) (boosting English informal coverage from `19.7%` to `81.1%`) and [run_char_word_bilstm.py](run_char_word_bilstm.py) (`Char-CNN + Word BiLSTM`) quantify coverage sensitivity and subword OOV mitigation while keeping the 212 primary conditions untouched.
         - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in domain, size, and annotation; cross-language clean scores must not be ranked.
         """
     )

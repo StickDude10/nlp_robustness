@@ -4,9 +4,11 @@ import unittest
 
 import pandas as pd
 
+from run_char_word_bilstm import CharWordBiLSTM, build_char_vocab, encode_chars
 from run_classical_comparison import perturb_text, phonetic_romanize_token
 from run_demo import clean_splits
-from run_lstm_comparison import tokenize
+from run_lexicon_expansion_comparison import INFORMAL_EXPANDED, apply_lexicon
+from run_lstm_comparison import build_vocab, encode, tokenize
 
 
 class TestPipeline(unittest.TestCase):
@@ -68,6 +70,22 @@ class TestPipeline(unittest.TestCase):
         self.assertIn("sambhav", rom_ph)
         self.assertIn("👍", rom_ph)
         self.assertIn("😀", rom_ph)
+
+    def test_expanded_lexicon_and_char_word_bilstm_forward(self):
+        out = apply_lexicon("going to see you tomorrow", INFORMAL_EXPANDED["English"], 3, seed=42)
+        self.assertIn("goin", out)
+        self.assertIn("tmrw", out)
+
+        texts = ["this is great!", "terrible movie"]
+        w_vocab = build_vocab(texts)
+        c_vocab = build_char_vocab(texts)
+        w_ids = encode(texts, w_vocab, max_len=8)
+        c_ids = encode_chars(texts, c_vocab, max_len=8, max_char_len=12)
+        import torch
+
+        model = CharWordBiLSTM(len(w_vocab), len(c_vocab), n_classes=3)
+        logits = model(torch.tensor(w_ids), torch.tensor(c_ids))
+        self.assertEqual(tuple(logits.shape), (2, 3))
 
 
 if __name__ == "__main__":

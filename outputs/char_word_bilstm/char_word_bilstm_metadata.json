@@ -1,0 +1,6 @@
+{
+  "architecture": "Char-CNN (kernels 2,3,4 x 16 filters, char_emb=24) + Word (emb=48) BiLSTM (hidden=64/dir)",
+  "seed": 42,
+  "device": "cuda",
+  "duration_seconds": 136.3
+}

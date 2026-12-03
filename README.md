@@ -54,7 +54,10 @@ These are within-dataset results. Do not rank languages by these values: the dat
 - **Marathi:** automatic Romanization caused large drops across all models: BiLSTM (`0.430`), LR (`0.371`), SVM (`0.366`), mBERT (`0.233`), and MuRIL (`0.225`). On Marathi lexicon perturbations, MuRIL stays nearly invariant (`0.003` drop code-mixing, `-0.003` informal) compared with BiLSTM (`0.083` / `0.071`), SVM (`0.041` / `0.029`), and mBERT (`0.027` / `0.016`), whereas character repetition hurts word-level BiLSTM (`0.251`) and MuRIL (`0.088`) more than mBERT (`0.017`).
 - **5-seed paired t-tests (`seeds 42–46`, LR, SVM & BiLSTM):** confirm English spelling and repetition drops are statistically significant across all three models (`p < 5e-4`), and once Devanagari tokenization preserves combining marks (`\p{M}`), BiLSTM spelling, repetition, and Romanization drops are statistically significant in Hindi and Marathi too (`p <= 0.013`), whereas slight single-seed classical gains (e.g., Hindi LR spelling) remain non-significant (`p = 0.366`).
 - **Phonetic vs. `Unidecode` Romanization ablation (`run_phonetic_romanization_comparison.py`):** replacing `Unidecode` (which strips emojis and produces consonant-cluster strings like `sNbhv`) with schwa-aware emoji-preserving phonetic transliteration (`sambhav`, `sarkar`) restores `MuRIL` by `+0.302` Macro-F1 on Hindi (`0.290` → `0.591`, break rate `65.9%` → `31.9%`) and `+0.108` on Marathi (`0.523` → `0.631`), while non-transliteration models (`LR` `0.161`, `SVM` `0.226`, `BiLSTM` `0.221`, `mBERT` `0.258` on Hindi) still collapse.
-- English informal variants have lower coverage (19.7% at Level 3), and all code-mixing/informal perturbations rely on small manually defined lexicons. Small score changes must not be interpreted as evidence that these phenomena are harmless.
+- **Expanded `MIX`/`INFORMAL` lexicon ablation (`run_lexicon_expansion_comparison.py`):** expanding English `informal` coverage (`19.7%` → `81.1%`) exposes `2.4x–3.7x` larger drops for LR (`0.021`), SVM (`0.020`), and mBERT (`0.017`), while `MuRIL` stays near-invariant on expanded Marathi code-mixing (`0.008` drop) and informal (`-0.004`).
+- **Subword Char-CNN + Word BiLSTM (`run_char_word_bilstm.py`):** adding multi-kernel 1D character convolutions raises clean English (`0.574` → `0.606`) and Hindi (`0.600` → `0.642`) Macro-F1 and lifts Hindi character repetition by `+0.271` (`0.299` → `0.570`), while Marathi shows smaller-split overfitting (`0.638` → `0.603`).
+- **Blinded Human Evaluation Sheet (`generate_human_eval_sheet.py`):** exports `outputs/human_eval_sheet.csv` (`90` stratified examples: `30` per language) with `outputs/HUMAN_EVAL_GUIDE.md` and hidden `outputs/human_eval_answer_key.csv` for native-speaker validation.
+- English informal variants have lower coverage (19.7% at Level 3), and all code-mixing/informal perturbations rely on small manually defined lexicons in the initial 212-condition table. Small score changes there must not be interpreted as evidence that these phenomena are harmless.
 
 ## Perturbation validity warning
 
@@ -128,6 +131,9 @@ The live app supports Logistic Regression and SVM plus the five perturbation cho
 - `outputs/multiseed_summary.csv` & `outputs/multiseed_raw_results.csv` — 5-seed (`42–46`) 95% CI and paired t-tests for LR, SVM, and BiLSTM (`675` raw rows, `135` summary rows).
 - `outputs/per_class_f1_summary.csv`, `outputs/prediction_flip_rates.csv`, `outputs/hindi_script_breakdown.csv`, `outputs/qualitative_error_examples.csv` — per-class collapse, flip/break rates, Hindi script-composition split, and qualitative failure examples across all 5 models.
 - `outputs/phonetic_romanization_comparison.csv`, `outputs/phonetic_romanization_collapse.csv`, `outputs/phonetic_romanization_multiseed.csv`, `outputs/comparison_unidecode_vs_phonetic.png` — Unidecode vs. schwa-aware emoji-preserving Phonetic Romanization ablation (`run_phonetic_romanization_comparison.py`).
+- `outputs/lexicon_expansion_comparison.csv` & `outputs/comparison_lexicon_expansion.png` — corpus-frequency expanded lexicon ablation (`run_lexicon_expansion_comparison.py`).
+- `outputs/char_word_bilstm_comparison.csv` & `outputs/comparison_word_vs_charword_bilstm.png` — subword Char-CNN + Word BiLSTM ablation (`run_char_word_bilstm.py`).
+- `outputs/human_eval_sheet.csv`, `outputs/human_eval_answer_key.csv`, `outputs/HUMAN_EVAL_GUIDE.md` — blinded 90-item human evaluation pack (`generate_human_eval_sheet.py`).
 - `outputs/comparative_experiment_metadata.json` — model and experiment metadata.
 - `outputs/*/*_predictions.csv` — row-level gold/predicted labels for error analysis.
 
@@ -139,6 +145,6 @@ The live app supports Logistic Regression and SVM plus the five perturbation cho
 ## Remaining limitations before publication
 
 1. Transformers (`mBERT`, `MuRIL`) were fine-tuned for 2 epochs with seed 42; multi-seed transformer runs and IndicBERT (`ai4bharat/indic-bert`) remain optional extensions.
-2. BiLSTM is trained from scratch without pretrained word embeddings.
-3. Synthetic perturbations (`Unidecode` Romanization artifacts have now been isolated via the phonetic Romanization follow-up above, but spontaneous native-speaker Romanized spelling variants and corpus-derived code-mixing/informal lexicons still require human validation).
+2. While `Char-CNN + Word BiLSTM` has been benchmarked as a subword neural baseline, pretrained static embeddings (e.g., fastText) were not used in the BiLSTM.
+3. Unidecode Romanization artifacts and low English lexicon coverage have been isolated via follow-up ablations above; completing human scoring on the blinded 90-item sheet (`outputs/human_eval_sheet.csv`) remains for native-speaker review.
 4. Datasets differ in domain, source, size and annotation; cross-language clean scores are confounded.
