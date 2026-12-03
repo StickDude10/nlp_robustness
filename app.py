@@ -1090,13 +1090,14 @@ with tab_bench:
     else:
         st.warning("Verified summary CSVs were not found in `outputs/`. Run the experiment scripts first.")
 
-with st.expander("Methodology Notes & Limitations"):
+with st.expander("Methodology Notes & Scope"):
     st.markdown(
         """
         - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
         - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
-        - **Romanization ablation (Limitation #4 addressed):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation ([run_phonetic_romanization_comparison.py](run_phonetic_romanization_comparison.py)) shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still fail similarly (`0.161–0.258` Hindi). Native-speaker validation can be run directly using our blinded 90-item sheet (`outputs/human_eval_sheet.csv`).
-        - **Synthetic perturbation validation (`n = 90` blinded human evaluation):** Completed human scoring ([analyze_human_eval.py](analyze_human_eval.py)) on [human_eval_scored.csv](outputs/human_eval_scored.csv) yields `4.29 / 5` semantic preservation (`90.0%` $\\ge 4$), `71.1%` blinded gold-label match (`0.711` Macro-F1, $\\kappa=0.55$), and demonstrates that humans reach `87.5%` agreement on Phonetic Romanization ($\\kappa=0.79$) vs. `41.7%` on Unidecode ($\\kappa=0.18$).
+        - **Romanization ablation (`run_phonetic_romanization_comparison.py`):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still collapse (`0.161–0.258` Hindi).
+        - **Lexicon & Subword BiLSTM ablations (`run_lexicon_expansion_comparison.py`, `run_char_word_bilstm.py`):** Corpus-frequency lexicon expansion boosts English `informal` coverage (`19.7%` → `81.1%`) and confirms `MuRIL` invariance on Marathi (`0.008` drop); `Char-CNN + Word BiLSTM` cuts Hindi character-repetition degradation by `+0.271`.
+        - **Blinded human validation (`n = 90`, `analyze_human_eval.py`):** Scoring [human_eval_scored.csv](outputs/human_eval_scored.csv) yields `4.29 / 5` semantic preservation (`90.0%` $\\ge 4$), `71.1%` gold-label match (`0.711` Macro-F1, $\\kappa=0.55$), and `87.5%` agreement on Phonetic Romanization ($\\kappa=0.79$) vs. `41.7%` on Unidecode ($\\kappa=0.18$).
         - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in domain, size, and annotation; cross-language clean scores must not be ranked.
         """
     )

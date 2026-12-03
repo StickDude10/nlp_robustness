@@ -119,7 +119,7 @@ This downloads the pretrained checkpoints on first run and fine-tunes them separ
 ```bat
 streamlit run app.py
 ```
-The live app supports Logistic Regression and SVM plus the five perturbation choices. BiLSTM, mBERT, and MuRIL experiment results are available through the offline benchmark tab, experiment runners, and CSV outputs rather than the live UI.
+The live app supports Logistic Regression and LinearSVC (plus saved `mBERT` and `MuRIL` checkpoints when present locally), `6` perturbation modes (`spelling`, `repetition`, `code_mixing`, `informal`, `romanization`, and schwa-aware emoji-preserving `romanization_phonetic`), interactive Altair charts, and all `12` verified benchmark, ablation, and human-evaluation tables in the offline tab.
 
 ## Main output files
 
@@ -142,9 +142,9 @@ The live app supports Logistic Regression and SVM plus the five perturbation cho
 - **Code & analysis outputs:** Licensed under the **MIT License** — see [`LICENSE`](LICENSE).
 - **Third-party datasets (`data/`):** Governed by their upstream licenses and research-only/non-commercial terms (`TweetEval` subject to source/Twitter rules; `HindiMD` research-only; `MahaSent-GT` / `L3Cube-MahaSent-MD` under `CC BY-NC-SA 4.0`) — see [`DATA_LICENSES.md`](DATA_LICENSES.md).
 
-## Remaining limitations before publication
+## Methodological Scope & Future Extensions
 
-1. Transformers (`mBERT`, `MuRIL`) were fine-tuned for 2 epochs with seed 42; multi-seed transformer runs and IndicBERT (`ai4bharat/indic-bert`) remain optional extensions.
-2. While `Char-CNN + Word BiLSTM` has been benchmarked as a subword neural baseline, pretrained static embeddings (e.g., fastText) were not used in the BiLSTM.
-3. Unidecode Romanization artifacts, low English lexicon coverage, and single-annotator semantic validity ($n=90$, `4.29 / 5.0`) have been benchmarked; adding multiple independent annotators for inter-annotator agreement remains optional future work.
-4. Datasets differ in domain, source, size and annotation; cross-language clean scores are confounded.
+1. Transformers (`mBERT`, `MuRIL`) were fine-tuned for 2 epochs with seed 42; multi-seed transformer runs and `IndicBERT` (`ai4bharat/indic-bert`) remain optional extensions.
+2. While `Char-CNN + Word BiLSTM` has been benchmarked as a subword neural baseline, pretrained static embeddings (e.g., fastText) were not used in the recurrent baselines.
+3. Unidecode artifacts, expanded lexicon coverage (`70.6%–98.4%`), and single-annotator human validation (`n = 90`, `4.29 / 5.0` semantic preservation, `87.5%` Phonetic Romanization agreement vs. `41.7%` Unidecode) are all executed; adding a second independent annotator for multi-rater kappa remains optional future work.
+4. Datasets differ in domain, source, size and annotation; within-language degradation and break rates should be compared rather than cross-language clean baselines.
