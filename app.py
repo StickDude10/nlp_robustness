@@ -341,6 +341,19 @@ with tab_bench:
                 hide_index=True,
             )
 
+        pc_csv = OUTPUT_DIR / "per_class_f1_summary.csv"
+        if pc_csv.exists():
+            st.markdown(f"**Per-Class F1 & Predicted Share (Clean vs. Level 3) — {lang_label}**")
+            pc_df = pd.read_csv(pc_csv)
+            pc_sub = filter_lang(pc_df[(pc_df["perturbation"] == "clean") | (pc_df["severity"] == 3)])
+            st.dataframe(pc_sub, width="stretch", hide_index=True)
+
+        hb_csv = OUTPUT_DIR / "hindi_script_breakdown.csv"
+        if hb_csv.exists() and bench_lang in ("All Languages", "Hindi"):
+            st.markdown("**Hindi Test Script-Composition Breakdown (Devanagari-Only vs. Naturally Mixed Latin)**")
+            hb_df = pd.read_csv(hb_csv)
+            st.dataframe(hb_df, width="stretch", hide_index=True)
+
         chart_paths = [
             OUTPUT_DIR / "comparison_clean_macro_f1.png",
             OUTPUT_DIR / "comparison_romanization_drop.png",

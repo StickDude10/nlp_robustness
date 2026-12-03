@@ -77,9 +77,9 @@ def tokenize_texts(tokenizer, texts, max_len: int):
     return tokenizer(list(texts), truncation=True, max_length=max_len)
 
 
-def predict(model, tokenizer, texts, device, max_len: int, batch_size: int):
+def predict(model, tokenizer, texts, device, max_len: int, batch_size: int, amp_dtype=None):
     enc = tokenize_texts(tokenizer, texts, max_len)
-    # Sort by length for faster CPU inference with dynamic padding, then restore original order.
+    # Sort by length for faster inference with dynamic padding, then restore original order.
     order = sorted(range(len(texts)), key=lambda i: len(enc["input_ids"][i]))
     sorted_enc = {
         "input_ids": [enc["input_ids"][i] for i in order],
@@ -95,10 +95,11 @@ def predict(model, tokenizer, texts, device, max_len: int, batch_size: int):
     model.eval()
     with torch.inference_mode():
         for batch in loader:
-            logits = model(
-                input_ids=batch["input_ids"].to(device),
-                attention_mask=batch["attention_mask"].to(device),
-            ).logits
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
+                logits = model(
+                    input_ids=batch["input_ids"].to(device),
+                    attention_mask=batch["attention_mask"].to(device),
+                ).logits
             sorted_preds.extend(logits.argmax(1).cpu().numpy().tolist())
     out = np.empty(len(texts), dtype=np.int64)
     for orig_idx, pred_id in zip(order, sorted_preds):
@@ -146,6 +147,7 @@ def main():
     ap.add_argument("--max_train_samples", type=int, default=0)
     ap.add_argument("--max_test_samples", type=int, default=0)
     ap.add_argument("--eval_only", action="store_true")
+    ap.add_argument("--no_amp", action="store_true", help="Disable CUDA automatic mixed precision")
     args = ap.parse_args()
 
     random.seed(args.seed)
@@ -154,6 +156,9 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type == "cpu" and args.num_threads > 0:
         torch.set_num_threads(args.num_threads)
+    amp_dtype = None
+    if device.type == "cuda" and not args.no_amp:
+        amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
     model_tag = infer_model_tag(args.model_name, args.model_tag)
     out = Path(args.output_dir)
@@ -208,6 +213,7 @@ def main():
         sched = get_linear_schedule_with_warmup(
             opt, num_warmup_steps=max(1, int(0.1 * total_steps)), num_training_steps=total_steps
         )
+        scaler = torch.amp.GradScaler("cuda", enabled=(amp_dtype == torch.float16))
 
         best_val_f1 = -1.0
         val_y = val.label.astype(str).to_numpy()
@@ -220,14 +226,22 @@ def main():
             ep_start = time.time()
             for step, batch in enumerate(loader, 1):
                 opt.zero_grad()
-                logits = model(
-                    input_ids=batch["input_ids"].to(device),
-                    attention_mask=batch["attention_mask"].to(device),
-                ).logits
-                loss = loss_fn(logits, batch["labels"].to(device))
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                opt.step()
+                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
+                    logits = model(
+                        input_ids=batch["input_ids"].to(device),
+                        attention_mask=batch["attention_mask"].to(device),
+                    ).logits
+                    loss = loss_fn(logits, batch["labels"].to(device))
+                if scaler.is_enabled():
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(opt)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    scaler.step(opt)
+                    scaler.update()
+                else:
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    opt.step()
                 sched.step()
                 total_loss += float(loss.item())
                 if step % log_every == 0 or step == len(loader):
@@ -237,7 +251,7 @@ def main():
                         flush=True,
                     )
 
-            val_pred_ids = predict(model, tokenizer, val_texts, device, args.max_length, args.eval_batch_size)
+            val_pred_ids = predict(model, tokenizer, val_texts, device, args.max_length, args.eval_batch_size, amp_dtype=amp_dtype)
             val_pred = np.asarray([labels[i] for i in val_pred_ids])
             val_m = score(val_y, val_pred)
             val_history.append({"epoch": ep + 1, "val_macro_f1": val_m["macro_f1"], "val_accuracy": val_m["accuracy"]})
@@ -271,7 +285,7 @@ def main():
     rows = []
     predrows = []
     for kind, sev, texts in conditions:
-        pred_ids = predict(model, tokenizer, texts, device, args.max_length, args.eval_batch_size)
+        pred_ids = predict(model, tokenizer, texts, device, args.max_length, args.eval_batch_size, amp_dtype=amp_dtype)
         pred = np.asarray([labels[i] for i in pred_ids])
         m = score(ytrue, pred)
         rows.append(
@@ -333,6 +347,7 @@ def main():
         "max_length": args.max_length,
         "learning_rate": args.lr,
         "device": str(device),
+        "amp_dtype": str(amp_dtype) if amp_dtype is not None else "fp32",
         "num_threads": torch.get_num_threads(),
         "train_examples": len(train),
         "val_examples": len(val),

@@ -31,9 +31,8 @@ def prepare_classical_language(splits):
     return vec, xtrain, y, xtest, test.text.astype(str).tolist(), ytest
 
 
-def run_classical_for_seed(language: str, prepared, models: list[str], seed: int):
-    vec, xtrain, y, xtest, test_texts, ytest = prepared
-
+def build_conditions(language: str, test_texts: list[str], seed: int):
+    """Generate clean and perturbed test-text lists once per (language, seed)."""
     conditions = [("clean", 0, test_texts)]
     kinds = ["spelling", "repetition", "code_mixing", "informal"]
     if language != "English":
@@ -45,6 +44,14 @@ def run_classical_for_seed(language: str, prepared, models: list[str], seed: int
                 for i, t in enumerate(test_texts)
             ]
             conditions.append((kind, sev, altered))
+    return conditions
+
+
+def run_classical_for_seed(language: str, prepared, models: list[str], seed: int, conditions=None):
+    vec, xtrain, y, xtest, test_texts, ytest = prepared
+
+    if conditions is None:
+        conditions = build_conditions(language, test_texts, seed)
 
     rows = []
     for model_name in models:
@@ -220,12 +227,18 @@ def main():
         print(f"\n=== Seed {seed} ===", flush=True)
         for lang in ["English", "Hindi", "Marathi"]:
             if classical_models:
-                rows = run_classical_for_seed(lang, prepared_classical[lang], classical_models, seed)
+                test_texts = prepared_classical[lang][4]
+            else:
+                cleaned, _ = clean_splits(all_data[lang])
+                test_texts = cleaned["test"].text.astype(str).tolist()
+            conditions = build_conditions(lang, test_texts, seed)
+            if classical_models:
+                rows = run_classical_for_seed(lang, prepared_classical[lang], classical_models, seed, conditions=conditions)
                 all_rows.extend(rows)
                 print(f"  Classical {lang} seed={seed} done ({len(rows)} rows)", flush=True)
             if run_bilstm:
                 b_rows = train_and_eval_bilstm(
-                    language=lang, data_dir=args.data_dir, seed=seed, num_threads=6, save_outputs=False
+                    language=lang, data_dir=args.data_dir, seed=seed, num_threads=6, save_outputs=False, conditions=conditions
                 )
                 for r in b_rows:
                     all_rows.append(

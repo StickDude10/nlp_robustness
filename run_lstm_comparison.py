@@ -4,13 +4,14 @@ import argparse
 import copy
 import json
 import random
-import re
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import regex as reg
 import torch
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
 from torch import nn
@@ -20,8 +21,12 @@ from run_classical_comparison import perturb_text
 from run_demo import SEED, clean_splits, load_data
 
 
+TOKEN_RE = reg.compile(r"[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]")
+
+
 def tokenize(s):
-    return re.findall(r"\w+|[^\w\s]", str(s).lower(), flags=re.UNICODE)
+    """Tokenize text while keeping Unicode combining marks attached to base letters."""
+    return TOKEN_RE.findall(unicodedata.normalize("NFC", str(s)).lower())
 
 
 def build_vocab(texts, max_vocab=40000):
@@ -86,6 +91,7 @@ def train_and_eval_bilstm(
     num_threads: int = 4,
     save_outputs: bool = True,
     output_dir: str = "outputs/lstm",
+    conditions=None,
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -170,17 +176,18 @@ def train_and_eval_bilstm(
     if best_state is not None:
         model.load_state_dict(best_state)
 
-    conditions = [("clean", 0, test.text.astype(str).tolist())]
-    kinds = ["spelling", "repetition", "code_mixing", "informal"]
-    if language != "English":
-        kinds.append("romanization")
-    for kind in kinds:
-        for sev in (1, 2, 3):
-            texts = [
-                perturb_text(t, kind, sev, language, seed + i * 43 + sev * 7)
-                for i, t in enumerate(test.text.astype(str))
-            ]
-            conditions.append((kind, sev, texts))
+    if conditions is None:
+        conditions = [("clean", 0, test.text.astype(str).tolist())]
+        kinds = ["spelling", "repetition", "code_mixing", "informal"]
+        if language != "English":
+            kinds.append("romanization")
+        for kind in kinds:
+            for sev in (1, 2, 3):
+                texts = [
+                    perturb_text(t, kind, sev, language, seed + i * 43 + sev * 7)
+                    for i, t in enumerate(test.text.astype(str))
+                ]
+                conditions.append((kind, sev, texts))
 
     rows = []
     pred_rows = []

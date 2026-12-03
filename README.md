@@ -41,7 +41,7 @@ All available cleaned training and test rows were used for the measured models. 
 |---|---:|---:|---:|
 | Logistic Regression | 0.574 | 0.689 | 0.663 |
 | LinearSVC | 0.562 | 0.681 | 0.675 |
-| BiLSTM (converged) | 0.582 | 0.570 | 0.618 |
+| BiLSTM (converged) | 0.574 | 0.600 | 0.638 |
 | **mBERT (`bert-base-multilingual-cased`)** | **0.657** | 0.703 | 0.699 |
 | **MuRIL (`google/muril-base-cased`)** | — | **0.729** | **0.748** |
 
@@ -49,10 +49,10 @@ These are within-dataset results. Do not rank languages by these values: the dat
 
 ## Strong-severity observations (Level 3)
 
-- **English:** character repetition caused the largest tested drop for every model, including word-level BiLSTM (`0.097` single-seed / `0.121 ± 0.015` 5-seed), mBERT (`0.069`), SVM (`0.046`), and LR (`0.041`). Severe spelling dropped BiLSTM by `0.047` (`0.049 ± 0.013` 5-seed) and mBERT by `0.051`.
-- **Hindi:** automatic Romanization caused large drops across all 5 architectures: LR (`0.519`), mBERT (`0.468`), MuRIL (`0.439`), SVM (`0.345`), and BiLSTM (`0.238` single-seed / `0.303 ± 0.084` 5-seed). Both mBERT (`90.3%` neutral) and MuRIL (`89.9%` neutral) suffer severe neutral-class collapse on Hindi Romanization just like LR (`99.2%`), though MuRIL preserves higher absolute F1 (`0.290` vs. `0.235` mBERT, `0.170` LR).
-- **Marathi:** automatic Romanization caused large drops across all models: LR (`0.371`), SVM (`0.366`), BiLSTM (`0.341`), mBERT (`0.233`), and MuRIL (`0.225`). On Marathi lexicon perturbations, MuRIL stays nearly invariant (`0.003` drop code-mixing, `-0.003` informal) compared with mBERT (`0.027` / `0.016`) and SVM (`0.041` / `0.029`), whereas MuRIL is more sensitive to character repetition (`0.088` Marathi, `0.063` Hindi) than mBERT (`0.017` / `0.038`).
-- **5-seed paired t-tests (`seeds 42–46`, LR, SVM & BiLSTM):** confirm English spelling and repetition drops are statistically significant across all three models (`p < 5e-4`), whereas slight single-seed score gains (e.g., Hindi LR spelling, Marathi BiLSTM spelling) are non-significant (`p = 0.366`, `p = 0.560`).
+- **English:** character repetition caused the largest tested drop for every model, including word-level BiLSTM (`0.107` single-seed / `0.121 ± 0.015` 5-seed), mBERT (`0.069`), SVM (`0.046`), and LR (`0.041`). Severe spelling dropped BiLSTM by `0.042` (`0.049 ± 0.013` 5-seed) and mBERT by `0.051`.
+- **Hindi:** automatic Romanization caused large drops across all 5 architectures: LR (`0.519`), mBERT (`0.468`), MuRIL (`0.439`), BiLSTM (`0.389` single-seed / `0.393 ± 0.019` 5-seed), and SVM (`0.345`). LR (`99.2%`), mBERT (`90.3%`), and MuRIL (`89.9%`) suffer severe neutral-class collapse on Hindi Romanization, while word-level BiLSTM collapses to `97.7%` negative predictions and is also heavily hit by Hindi character repetition (`0.300` drop single-seed / `0.320 ± 0.057` 5-seed).
+- **Marathi:** automatic Romanization caused large drops across all models: BiLSTM (`0.430`), LR (`0.371`), SVM (`0.366`), mBERT (`0.233`), and MuRIL (`0.225`). On Marathi lexicon perturbations, MuRIL stays nearly invariant (`0.003` drop code-mixing, `-0.003` informal) compared with BiLSTM (`0.083` / `0.071`), SVM (`0.041` / `0.029`), and mBERT (`0.027` / `0.016`), whereas character repetition hurts word-level BiLSTM (`0.251`) and MuRIL (`0.088`) more than mBERT (`0.017`).
+- **5-seed paired t-tests (`seeds 42–46`, LR, SVM & BiLSTM):** confirm English spelling and repetition drops are statistically significant across all three models (`p < 5e-4`), and once Devanagari tokenization preserves combining marks (`\p{M}`), BiLSTM spelling, repetition, and Romanization drops are statistically significant in Hindi and Marathi too (`p <= 0.013`), whereas slight single-seed classical gains (e.g., Hindi LR spelling) remain non-significant (`p = 0.366`).
 - English informal variants have lower coverage (19.7% at Level 3), and all code-mixing/informal perturbations rely on small manually defined lexicons. Small score changes must not be interpreted as evidence that these phenomena are harmless.
 
 ## Perturbation validity warning
