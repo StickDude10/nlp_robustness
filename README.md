@@ -129,10 +129,14 @@ The live app supports Logistic Regression and SVM plus the five perturbation cho
 - `outputs/comparative_experiment_metadata.json` — model and experiment metadata.
 - `outputs/*/*_predictions.csv` — row-level gold/predicted labels for error analysis.
 
+## Licenses
+
+- **Code & analysis outputs:** Licensed under the **MIT License** — see [`LICENSE`](LICENSE).
+- **Third-party datasets (`data/`):** Governed by their upstream licenses and research-only/non-commercial terms (`TweetEval` subject to source/Twitter rules; `HindiMD` research-only; `MahaSent-GT` / `L3Cube-MahaSent-MD` under `CC BY-NC-SA 4.0`) — see [`DATA_LICENSES.md`](DATA_LICENSES.md).
+
 ## Remaining limitations before publication
 
 1. Transformers (`mBERT`, `MuRIL`) were fine-tuned for 2 epochs with seed 42; multi-seed transformer runs and IndicBERT (`ai4bharat/indic-bert`) remain optional extensions.
 2. BiLSTM is trained from scratch without pretrained word embeddings.
 3. Synthetic perturbations (especially `Unidecode` Romanization and manual code-mixing/informal lexicons) need native-speaker validation and corpus-derived expansion.
 4. Datasets differ in domain, source, size and annotation; cross-language clean scores are confounded.
-5. Document dataset licences.
