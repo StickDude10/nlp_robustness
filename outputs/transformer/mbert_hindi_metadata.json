@@ -1,0 +1,31 @@
+{
+  "model_name": "bert-base-multilingual-cased",
+  "model_tag": "mbert",
+  "language": "Hindi",
+  "epochs": 2,
+  "batch_size": 32,
+  "eval_batch_size": 64,
+  "max_length": 128,
+  "learning_rate": 2e-05,
+  "device": "cuda",
+  "num_threads": 6,
+  "train_examples": 6468,
+  "val_examples": 730,
+  "test_examples": 1827,
+  "full_cleaned_splits": true,
+  "best_epoch_by_val_macro_f1": 2,
+  "val_history": [
+    {
+      "epoch": 1,
+      "val_macro_f1": 0.6464972210817843,
+      "val_accuracy": 0.6452054794520548
+    },
+    {
+      "epoch": 2,
+      "val_macro_f1": 0.7066424196118279,
+      "val_accuracy": 0.7068493150684931
+    }
+  ],
+  "seed": 42,
+  "duration_seconds": 347.9
+}

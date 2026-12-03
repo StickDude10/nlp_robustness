@@ -1,0 +1,31 @@
+{
+  "model_name": "google/muril-base-cased",
+  "model_tag": "muril",
+  "language": "Marathi",
+  "epochs": 2,
+  "batch_size": 32,
+  "eval_batch_size": 64,
+  "max_length": 128,
+  "learning_rate": 2e-05,
+  "device": "cuda",
+  "num_threads": 6,
+  "train_examples": 11636,
+  "val_examples": 1475,
+  "test_examples": 1497,
+  "full_cleaned_splits": true,
+  "best_epoch_by_val_macro_f1": 2,
+  "val_history": [
+    {
+      "epoch": 1,
+      "val_macro_f1": 0.7479180097163473,
+      "val_accuracy": 0.7559322033898305
+    },
+    {
+      "epoch": 2,
+      "val_macro_f1": 0.7818394935269862,
+      "val_accuracy": 0.7830508474576271
+    }
+  ],
+  "seed": 42,
+  "duration_seconds": 213.5
+}

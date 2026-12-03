@@ -10,20 +10,19 @@ This project follows the original model × language × perturbation × severity 
 ### Models with measured results
 1. **Logistic Regression** — One-vs-Rest LogisticRegression with `liblinear`, class-balanced.
 2. **SVM** — class-balanced LinearSVC.
-3. **BiLSTM** — word-level bidirectional LSTM trained from scratch with `pack_padded_sequence` and validation early stopping (up to 12 epochs, 64-dim embeddings and 64 hidden units per direction).
+3. **BiLSTM** — word-level bidirectional LSTM trained from scratch with `pack_padded_sequence` and validation early stopping (up to 12 epochs, 64-dim embeddings and 64 hidden units per direction; CUDA-enabled when available).
+4. **mBERT** — `bert-base-multilingual-cased` fine-tuned per language on CUDA GPU (2 epochs, `batch_size=32`, `max_length=128`, `lr=2e-5`, validation Macro-F1 checkpointing) across English, Hindi, and Marathi (`outputs/transformer/`).
+5. **MuRIL** — `google/muril-base-cased` fine-tuned on CUDA GPU (same protocol) across Hindi and Marathi (`outputs/muril/`).
 
-The Logistic Regression and SVM models use the same character TF-IDF representation (character n-grams 2–4, 3,000 maximum features). In addition, a 5-seed statistical uncertainty and 95% CI analysis (`seeds 42–46`) is included in `run_multiseed_analysis.py` for Logistic Regression and SVM.
-
-### Transformer
-A fine-tuning runner for **mBERT (`bert-base-multilingual-cased`)** is included and upgraded in `run_transformer_comparison.py` (with dynamic batch padding, length-sorted inference, linear LR warmup, validation checkpointing, and `--eval_only` reload), and was verified via a small-subset CPU smoke test. Full-split mBERT experiments have **not** been executed due to multi-hour CPU-only runtime (~2–8+ hours per language on 5.8 GB RAM). Do not report full-split mBERT results until the script has been run on full splits.
+The Logistic Regression and SVM models use the same character TF-IDF representation (character n-grams 2–4, 3,000 maximum features). In addition, a 5-seed statistical uncertainty and 95% CI analysis (`seeds 42–46`) is included in `run_multiseed_analysis.py` for Logistic Regression, SVM, and BiLSTM (`675` raw rows, `135` summary rows).
 
 ## Full cleaned dataset sizes
 
-| Language | Train | Validation / Dev | Test |
-|---|---:|---:|---:|
-| English — TweetEval Sentiment | 45,583 | 2,000 | 12,282 |
-| Hindi — HindiMD | 6,468 | 730 | 1,827 |
-| Marathi — MahaSent-GT | 11,636 | 1,475 | 1,497 |
+| Language | Train | Validation / Dev | Test | Source |
+|---|---:|---:|---:|---|
+| English — TweetEval Sentiment | 45,583 | 2,000 | 12,282 | Barbieri et al., Findings of EMNLP 2020 (`cardiffnlp/tweeteval`) |
+| Hindi — HindiMD | 6,468 | 730 | 1,827 | Mamta et al., LREC 2022 (`iitp.ac.in/~ai-nlp-ml/resources.html`) |
+| Marathi — MahaSent-GT | 11,636 | 1,475 | 1,497 | Pingle et al., PACLIC 2023 / arXiv:2306.13888 (`L3Cube-MahaSent-MD`) |
 
 All available cleaned training and test rows were used for the measured models. The validation/development splits were audited but not used for model selection in this baseline comparison.
 
@@ -34,7 +33,7 @@ All available cleaned training and test rows were used for the measured models. 
 - Severity: Level 0 clean, Level 1 mild, Level 2 moderate, Level 3 severe.
 - Metrics: Macro-F1 (primary), accuracy, macro precision, macro recall.
 - Degradation: `clean Macro-F1 - perturbed Macro-F1`; positive means performance fell.
-- Current executed results: 3 models × (13 English conditions + 16 Hindi conditions + 16 Marathi conditions) = **135 model-condition results**, including 9 clean baselines and 126 perturbed conditions.
+- Current executed results: **212 model-condition results**, comprising 14 clean baselines (3 LR + 3 SVM + 3 BiLSTM + 3 mBERT + 2 MuRIL) and 198 perturbed conditions across English (13 conditions/model), Hindi (16 conditions/model), and Marathi (16 conditions/model).
 
 ## Clean baseline results
 
@@ -43,15 +42,17 @@ All available cleaned training and test rows were used for the measured models. 
 | Logistic Regression | 0.574 | 0.689 | 0.663 |
 | LinearSVC | 0.562 | 0.681 | 0.675 |
 | BiLSTM (converged) | 0.582 | 0.570 | 0.618 |
+| **mBERT (`bert-base-multilingual-cased`)** | **0.657** | 0.703 | 0.699 |
+| **MuRIL (`google/muril-base-cased`)** | — | **0.729** | **0.748** |
 
 These are within-dataset results. Do not rank languages by these values: the datasets differ in source, domain, collection and annotation. The BiLSTM is scratch-trained without pretrained embeddings.
 
 ## Strong-severity observations (Level 3)
 
-- English: character repetition caused the largest tested drop for every model, especially the word-level BiLSTM (0.097 drop vs 0.041 for LR and 0.046 for SVM). Spelling also dropped BiLSTM by 0.047.
-- Hindi: automatic Romanization caused large drops for Logistic Regression (0.519), SVM (0.345), and BiLSTM (0.238).
-- Marathi: automatic Romanization caused large drops for all three models: 0.371 for Logistic Regression, 0.366 for SVM and 0.341 for BiLSTM. Code-mixing and informal substitutions also caused measurable drops in Marathi (0.016–0.041 for code-mixing and 0.014–0.029 for informal variants).
-- 5-seed paired t-tests (`seeds 42–46`, classical models) confirm English spelling and repetition drops are statistically significant (`p < 1e-4`), whereas slight single-seed score gains (e.g., Hindi LR spelling) are non-significant (`p = 0.366`).
+- **English:** character repetition caused the largest tested drop for every model, including word-level BiLSTM (`0.097` single-seed / `0.121 ± 0.015` 5-seed), mBERT (`0.069`), SVM (`0.046`), and LR (`0.041`). Severe spelling dropped BiLSTM by `0.047` (`0.049 ± 0.013` 5-seed) and mBERT by `0.051`.
+- **Hindi:** automatic Romanization caused large drops across all 5 architectures: LR (`0.519`), mBERT (`0.468`), MuRIL (`0.439`), SVM (`0.345`), and BiLSTM (`0.238` single-seed / `0.303 ± 0.084` 5-seed). Both mBERT (`90.3%` neutral) and MuRIL (`89.9%` neutral) suffer severe neutral-class collapse on Hindi Romanization just like LR (`99.2%`), though MuRIL preserves higher absolute F1 (`0.290` vs. `0.235` mBERT, `0.170` LR).
+- **Marathi:** automatic Romanization caused large drops across all models: LR (`0.371`), SVM (`0.366`), BiLSTM (`0.341`), mBERT (`0.233`), and MuRIL (`0.225`). On Marathi lexicon perturbations, MuRIL stays nearly invariant (`0.003` drop code-mixing, `-0.003` informal) compared with mBERT (`0.027` / `0.016`) and SVM (`0.041` / `0.029`), whereas MuRIL is more sensitive to character repetition (`0.088` Marathi, `0.063` Hindi) than mBERT (`0.017` / `0.038`).
+- **5-seed paired t-tests (`seeds 42–46`, LR, SVM & BiLSTM):** confirm English spelling and repetition drops are statistically significant across all three models (`p < 5e-4`), whereas slight single-seed score gains (e.g., Hindi LR spelling, Marathi BiLSTM spelling) are non-significant (`p = 0.366`, `p = 0.560`).
 - English informal variants have lower coverage (19.7% at Level 3), and all code-mixing/informal perturbations rely on small manually defined lexicons. Small score changes must not be interpreted as evidence that these phenomena are harmless.
 
 ## Perturbation validity warning
@@ -88,50 +89,50 @@ Install the LSTM dependency set:
 ```bat
 pip install -r requirements-lstm.txt
 ```
-Then run:
+Then run (defaults to up to 12 epochs with `patience=3` validation early stopping; uses CUDA GPU automatically if available):
 ```bat
-python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language English --epochs 2
-python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language Hindi --epochs 2
-python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language Marathi --epochs 2
+python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language English
+python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language Hindi
+python run_lstm_comparison.py --data_dir data --output_dir outputs/lstm --language Marathi
 ```
 
-### 4. Run mBERT (optional; not yet executed)
-Install the optional transformer dependencies (includes PyTorch):
+### 4. Run mBERT and MuRIL (executed on RTX 3060 GPU)
+Install the transformer dependencies (includes PyTorch):
 ```bat
 pip install -r requirements-transformer.txt
 ```
 Then run one language at a time:
 ```bat
-python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language English --epochs 2
-python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language Hindi --epochs 2
-python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language Marathi --epochs 2
+python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language English --epochs 2 --batch_size 32
+python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language Hindi --epochs 2 --batch_size 32
+python run_transformer_comparison.py --data_dir data --output_dir outputs/transformer --language Marathi --epochs 2 --batch_size 32
+python run_transformer_comparison.py --data_dir data --output_dir outputs/muril --model_name google/muril-base-cased --language Hindi --epochs 2 --batch_size 32
+python run_transformer_comparison.py --data_dir data --output_dir outputs/muril --model_name google/muril-base-cased --language Marathi --epochs 2 --batch_size 32
 ```
-This downloads the pretrained `bert-base-multilingual-cased` checkpoint on first run and fine-tunes it separately for each language. It can require substantial time, memory and network bandwidth. The script automatically uses CUDA only if PyTorch detects a CUDA device; otherwise it runs on CPU.
+This downloads the pretrained checkpoints on first run and fine-tunes them separately per language on CUDA if available (or CPU otherwise).
 
 ### 5. Launch interactive demo
 ```bat
 streamlit run app.py
 ```
-The live app supports Logistic Regression and SVM plus the five perturbation choices. LSTM and mBERT experiment results are available through the experiment runners and CSV outputs rather than the live UI.
+The live app supports Logistic Regression and SVM plus the five perturbation choices. BiLSTM, mBERT, and MuRIL experiment results are available through the offline benchmark tab, experiment runners, and CSV outputs rather than the live UI.
 
 ## Main output files
 
-- `outputs/model_comparison_results.csv` — all 135 measured model-condition results.
-- `outputs/model_comparison_clean_summary.csv` — clean baseline comparison.
-- `outputs/model_comparison_degradation.csv` — absolute and relative Macro-F1 degradation.
+- `outputs/model_comparison_results.csv` — all 212 measured model-condition results (LR, SVM, BiLSTM, mBERT, MuRIL).
+- `outputs/model_comparison_clean_summary.csv` — clean baseline comparison (14 baselines).
+- `outputs/model_comparison_degradation.csv` — absolute and relative Macro-F1 degradation (198 conditions).
 - `outputs/model_comparison_severe_summary.csv` — Level 3 comparison.
 - `outputs/perturbation_coverage.csv` — share of test texts changed by each perturbation.
-- `outputs/multiseed_summary.csv` & `outputs/multiseed_raw_results.csv` — 5-seed (`42–46`) 95% CI and paired t-tests for classical models.
-- `outputs/per_class_f1_summary.csv`, `outputs/prediction_flip_rates.csv`, `outputs/hindi_script_breakdown.csv`, `outputs/qualitative_error_examples.csv` — per-class collapse, flip/break rates, Hindi script-composition split, and qualitative failure examples.
+- `outputs/multiseed_summary.csv` & `outputs/multiseed_raw_results.csv` — 5-seed (`42–46`) 95% CI and paired t-tests for LR, SVM, and BiLSTM (`675` raw rows, `135` summary rows).
+- `outputs/per_class_f1_summary.csv`, `outputs/prediction_flip_rates.csv`, `outputs/hindi_script_breakdown.csv`, `outputs/qualitative_error_examples.csv` — per-class collapse, flip/break rates, Hindi script-composition split, and qualitative failure examples across all 5 models.
 - `outputs/comparative_experiment_metadata.json` — model and experiment metadata.
-- `outputs/*_predictions.csv` — row-level gold/predicted labels for error analysis.
+- `outputs/*/*_predictions.csv` — row-level gold/predicted labels for error analysis.
 
-## Limitations before publication
+## Remaining limitations before publication
 
-1. mBERT has not yet been run.
-2. BiLSTM training is deliberately short and not tuned to convergence.
-3. Only one seed was used; add multiple seeds and confidence intervals.
-4. Synthetic perturbations need native-speaker review, especially Romanization and code-mixing.
-5. Datasets differ in domain, source, size and annotation; cross-language clean scores are confounded.
-6. Add per-class metrics, confusion matrices and qualitative error analysis.
-7. Document dataset licences and cite the original dataset papers.
+1. Transformers (`mBERT`, `MuRIL`) were fine-tuned for 2 epochs with seed 42; multi-seed transformer runs and IndicBERT (`ai4bharat/indic-bert`) remain optional extensions.
+2. BiLSTM is trained from scratch without pretrained word embeddings.
+3. Synthetic perturbations (especially `Unidecode` Romanization and manual code-mixing/informal lexicons) need native-speaker validation and corpus-derived expansion.
+4. Datasets differ in domain, source, size and annotation; cross-language clean scores are confounded.
+5. Document dataset licences.

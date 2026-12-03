@@ -21,13 +21,19 @@ PRED_FILES = [
     "outputs/lstm/lstm_english_predictions.csv",
     "outputs/lstm/lstm_hindi_predictions.csv",
     "outputs/lstm/lstm_marathi_predictions.csv",
+    "outputs/transformer/mbert_english_predictions.csv",
+    "outputs/transformer/mbert_hindi_predictions.csv",
+    "outputs/transformer/mbert_marathi_predictions.csv",
+    "outputs/muril/muril_hindi_predictions.csv",
+    "outputs/muril/muril_marathi_predictions.csv",
 ]
+MODEL_ORDER = ["logreg", "svm", "bilstm", "mbert", "muril"]
 CLASSES = ["negative", "neutral", "positive"]
 
 
 def main():
     out = Path("outputs")
-    pred_df = pd.concat([pd.read_csv(p) for p in PRED_FILES], ignore_index=True)
+    pred_df = pd.concat([pd.read_csv(p) for p in PRED_FILES if Path(p).exists()], ignore_index=True)
 
     per_class_rows = []
     flip_rows = []
@@ -123,9 +129,14 @@ def main():
     qual_rows = []
     targets = [
         ("bilstm", "English", "repetition", 3),
+        ("mbert", "English", "repetition", 3),
         ("logreg", "Hindi", "romanization", 3),
         ("svm", "Hindi", "romanization", 3),
+        ("mbert", "Hindi", "romanization", 3),
+        ("muril", "Hindi", "romanization", 3),
         ("bilstm", "Marathi", "romanization", 3),
+        ("mbert", "Marathi", "romanization", 3),
+        ("muril", "Marathi", "romanization", 3),
         ("svm", "Marathi", "code_mixing", 3),
     ]
     cleaned_tests = {lang: clean_splits(all_data[lang])[0]["test"]["text"].astype(str).tolist() for lang in ["English", "Hindi", "Marathi"]}
@@ -154,20 +165,25 @@ def main():
             )
     pd.DataFrame(qual_rows).to_csv(out / "qualitative_error_examples.csv", index=False)
 
+    present_models = [m for m in MODEL_ORDER if m in pred_df["model"].unique()]
+
     # Chart 1: Romanization predicted-class collapse (Hindi & Marathi)
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.8), sharey=True)
     for ax, lang in zip(axes, ["Hindi", "Marathi"]):
         labels_x = []
         neg_vals, neu_vals, pos_vals = [], [], []
-        for m in ["logreg", "svm", "bilstm"]:
+        for m in present_models:
             for pert, tag in [("clean", "Clean"), ("romanization", "Rom-3")]:
                 sev = 0 if pert == "clean" else 3
-                row = per_class_df[
+                sub = per_class_df[
                     (per_class_df["model"] == m)
                     & (per_class_df["language"] == lang)
                     & (per_class_df["perturbation"] == pert)
                     & (per_class_df["severity"] == sev)
-                ].iloc[0]
+                ]
+                if sub.empty:
+                    continue
+                row = sub.iloc[0]
                 labels_x.append(f"{m}\n{tag}")
                 neg_vals.append(row["pred_pct_negative"])
                 neu_vals.append(row["pred_pct_neutral"])
@@ -177,7 +193,7 @@ def main():
         ax.bar(x, neu_vals, bottom=neg_vals, label="neutral")
         ax.bar(x, pos_vals, bottom=np.array(neg_vals) + np.array(neu_vals), label="positive")
         ax.set_xticks(x)
-        ax.set_xticklabels(labels_x, fontsize=8.5)
+        ax.set_xticklabels(labels_x, fontsize=7.5)
         ax.set_ylim(0, 105)
         ax.set_title(f"{lang}: Predicted Class Share (Clean vs Severe Romanization)")
         if lang == "Hindi":
@@ -188,7 +204,7 @@ def main():
     plt.close()
 
     # Chart 2: Clean-correct -> perturbed-wrong break rate at Level 3
-    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    fig, ax = plt.subplots(figsize=(12.5, 5.0))
     combos = [
         ("English", "spelling", "Eng\nSpell"),
         ("English", "repetition", "Eng\nRep"),
@@ -199,23 +215,25 @@ def main():
         ("Marathi", "informal", "Mar\nInf"),
     ]
     x = np.arange(len(combos))
-    w = 0.25
-    for idx, m in enumerate(["logreg", "svm", "bilstm"]):
+    w = 0.8 / max(1, len(present_models))
+    for idx, m in enumerate(present_models):
         vals = []
         for lang, pert, _ in combos:
-            r = flip_df[
+            sub = flip_df[
                 (flip_df["model"] == m)
                 & (flip_df["language"] == lang)
                 & (flip_df["perturbation"] == pert)
                 & (flip_df["severity"] == 3)
-            ].iloc[0]
-            vals.append(r["clean_correct_broken_percent"])
-        ax.bar(x + (idx - 1) * w, vals, width=w, label=m)
+            ]
+            vals.append(float(sub.iloc[0]["clean_correct_broken_percent"]) if not sub.empty else np.nan)
+        offsets = x + (idx - (len(present_models) - 1) / 2.0) * w
+        valid = [i for i, v in enumerate(vals) if not np.isnan(v)]
+        ax.bar(offsets[valid], [vals[i] for i in valid], width=w, label=m)
     ax.set_xticks(x)
     ax.set_xticklabels([c[2] for c in combos])
     ax.set_ylabel("Clean-Correct Predictions Broken (%)")
     ax.set_title("Clean-Correct to Perturbed-Wrong Break Rate (Level 3)")
-    ax.legend(title="Model")
+    ax.legend(title="Model", ncol=len(present_models), fontsize=8)
     plt.tight_layout()
     plt.savefig(out / "comparison_flip_rates.png", dpi=150)
     plt.close()

@@ -90,7 +90,9 @@ def train_and_eval_bilstm(
     torch.manual_seed(seed)
     np.random.seed(seed)
     random.seed(seed)
-    torch.set_num_threads(num_threads)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cpu" and num_threads > 0:
+        torch.set_num_threads(num_threads)
 
     ds = load_data(data_dir)[language]
     clean, _ = clean_splits(ds)
@@ -107,9 +109,9 @@ def train_and_eval_bilstm(
     counts = np.bincount(ytr, minlength=len(labels))
     weights = (len(ytr) / (len(labels) * counts)).astype(np.float32)
 
-    model = BiLSTM(len(vocab), len(labels), emb_dim=emb_dim, hidden_size=hidden_size)
+    model = BiLSTM(len(vocab), len(labels), emb_dim=emb_dim, hidden_size=hidden_size).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
-    loss_fn = nn.CrossEntropyLoss(weight=torch.tensor(weights))
+    loss_fn = nn.CrossEntropyLoss(weight=torch.tensor(weights, device=device))
     loader = DataLoader(
         TensorDataset(torch.tensor(xtr), torch.tensor(ytr)),
         batch_size=batch_size,
@@ -121,8 +123,9 @@ def train_and_eval_bilstm(
         model.eval()
         with torch.inference_mode():
             for start in range(0, len(arr), 1024):
-                logits = model(torch.tensor(arr[start : start + 1024]))
-                preds.extend(logits.argmax(1).numpy().tolist())
+                xb = torch.tensor(arr[start : start + 1024], device=device)
+                logits = model(xb)
+                preds.extend(logits.argmax(1).cpu().numpy().tolist())
         return np.array([labels[i] for i in preds])
 
     started = time.time()
@@ -136,6 +139,7 @@ def train_and_eval_bilstm(
         model.train()
         total = 0.0
         for xb, yb in loader:
+            xb, yb = xb.to(device), yb.to(device)
             opt.zero_grad()
             logits = model(xb)
             loss = loss_fn(logits, yb)
@@ -233,7 +237,7 @@ def train_and_eval_bilstm(
                     "train_examples": len(train),
                     "val_examples": len(val),
                     "test_examples": len(test),
-                    "device": "CPU",
+                    "device": str(device),
                     "seed": seed,
                     "duration_seconds": round(time.time() - started, 1),
                     "limitations": [

@@ -11,6 +11,7 @@ outputs_backup_*/
 # Large row-level prediction dumps (regenerate via experiment scripts if needed)
 outputs/*/*_predictions.csv
 outputs/transformer/*/
+outputs/muril/*/
 
 # Local-only documents, slides, and notes (do not push)
 *.docx

@@ -18,11 +18,17 @@ MODEL_FILES = [
     "outputs/lstm/lstm_english_results.csv",
     "outputs/lstm/lstm_hindi_results.csv",
     "outputs/lstm/lstm_marathi_results.csv",
+    "outputs/transformer/mbert_english_results.csv",
+    "outputs/transformer/mbert_hindi_results.csv",
+    "outputs/transformer/mbert_marathi_results.csv",
+    "outputs/muril/muril_hindi_results.csv",
+    "outputs/muril/muril_marathi_results.csv",
 ]
+MODEL_ORDER = ["logreg", "svm", "bilstm", "mbert", "muril"]
 
 
 def build_summaries(out_dir: Path, data_dir: Path) -> None:
-    frames = [pd.read_csv(p) for p in MODEL_FILES]
+    frames = [pd.read_csv(p) for p in MODEL_FILES if Path(p).exists()]
     results = pd.concat(frames, ignore_index=True)
     results.to_csv(out_dir / "model_comparison_results.csv", index=False)
 
@@ -89,6 +95,8 @@ def build_summaries(out_dir: Path, data_dir: Path) -> None:
             "logreg": "One-vs-Rest Logistic Regression with liblinear, class-balanced",
             "svm": "LinearSVC, class-balanced",
             "bilstm": "word-level bidirectional LSTM with packed sequences and validation early stopping (up to 12 epochs)",
+            "mbert": "bert-base-multilingual-cased fine-tuned per language on CUDA GPU (2 epochs, batch_size=32, max_length=128, val Macro-F1 checkpointing)",
+            "muril": "google/muril-base-cased fine-tuned on Hindi and Marathi on CUDA GPU (2 epochs, batch_size=32, max_length=128, val Macro-F1 checkpointing)",
         },
         "languages": ["English", "Hindi", "Marathi"],
         "full_cleaned_train_test_splits": True,
@@ -105,15 +113,16 @@ def build_summaries(out_dir: Path, data_dir: Path) -> None:
         "clean_baselines": int(len(clean)),
         "perturbed_conditions": int(len(degradation)),
         "transformer_status": (
-            "mBERT runner (bert-base-multilingual-cased) updated, optimized (dynamic padding, val checkpointing), "
-            "and smoke-tested on CPU; full-split training deferred due to multi-hour CPU-only runtime (~2-8h per language on 5.8 GB RAM)."
+            "mBERT (bert-base-multilingual-cased) executed on full splits for English, Hindi, and Marathi on RTX 3060 GPU; "
+            "MuRIL (google/muril-base-cased) executed on full splits for Hindi and Marathi on RTX 3060 GPU."
         ),
         "limitations": [
             "BiLSTM is scratch-trained without pretrained word embeddings.",
+            "mBERT and MuRIL are fine-tuned for 2 epochs with seed 42; MuRIL is evaluated on Hindi and Marathi only (Indic pretraining).",
             "Code-mixing and informal variants use a small manual lexicon; coverage is uneven (e.g., 19.7% English informal).",
             "Romanization uses Unidecode, not native-speaker-validated transliteration.",
             "Synthetic spelling and repetition perturbations may not represent naturally occurring errors.",
-            "Multi-seed CI analysis covers classical models (5 seeds); BiLSTM uses seed 42.",
+            "Multi-seed CI analysis covers classical models and BiLSTM (5 seeds, 42-46); transformers use seed 42.",
             "Datasets differ in source, domain, collection and annotation; cross-language clean-score comparisons are confounded.",
         ],
     }
@@ -121,53 +130,64 @@ def build_summaries(out_dir: Path, data_dir: Path) -> None:
         json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
+    present_models = [m for m in MODEL_ORDER if m in clean["model"].unique()]
+
     # 1. Clean Macro-F1 chart
     pivot_clean = clean.pivot(index="language", columns="model", values="macro_f1")[
-        ["bilstm", "logreg", "svm"]
+        present_models
     ].loc[["English", "Hindi", "Marathi"]]
-    ax = pivot_clean.plot(kind="bar", figsize=(8.5, 4.8), ylim=(0.0, 1.0))
+    ax = pivot_clean.plot(kind="bar", figsize=(9.5, 4.8), ylim=(0.0, 1.0))
     ax.set_title("Clean-text Macro-F1 by model and language")
     ax.set_ylabel("Macro-F1")
     ax.set_xlabel("")
-    ax.legend(title="Model")
+    ax.tick_params(axis="x", rotation=0)
+    ax.legend(title="Model", ncol=len(present_models), fontsize=8)
     plt.tight_layout()
     plt.savefig(out_dir / "comparison_clean_macro_f1.png", dpi=150)
     plt.close()
 
     # 2. Severe Romanization drop chart
-    rom = severe[severe["perturbation"] == "romanization"].pivot(
+    rom_pivot = severe[severe["perturbation"] == "romanization"].pivot(
         index="language", columns="model", values="absolute_macro_f1_drop"
-    )[["bilstm", "logreg", "svm"]].loc[["Hindi", "Marathi"]]
-    ax = rom.plot(kind="bar", figsize=(8.5, 4.8))
+    )
+    rom_models = [m for m in MODEL_ORDER if m in rom_pivot.columns]
+    rom = rom_pivot[rom_models].loc[["Hindi", "Marathi"]]
+    ax = rom.plot(kind="bar", figsize=(9.5, 4.8))
     ax.set_title("Strong Romanization: clean-to-perturbed Macro-F1 drop")
     ax.set_ylabel("Macro-F1 drop")
     ax.set_xlabel("")
-    ax.legend(title="Model")
+    ax.tick_params(axis="x", rotation=0)
+    ax.legend(title="Model", ncol=len(rom_models), fontsize=8)
     plt.tight_layout()
     plt.savefig(out_dir / "comparison_romanization_drop.png", dpi=150)
     plt.close()
 
-    # 3. Other Level-3 perturbations chart
+    # 3. Other Level-3 perturbations chart (1x3 panels by language for readability across 5 models)
     other_kinds = ["spelling", "repetition", "code_mixing", "informal"]
     other = severe[severe["perturbation"].isin(other_kinds)]
-    fig, ax = plt.subplots(figsize=(10.5, 5.2))
-    for model in ["bilstm", "logreg", "svm"]:
-        for lang in ["English", "Hindi", "Marathi"]:
-            sub = other[(other["model"] == model) & (other["language"] == lang)].set_index(
-                "perturbation"
-            ).loc[other_kinds]
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.6), sharey=True)
+    for ax, lang in zip(axes, ["English", "Hindi", "Marathi"]):
+        for model in present_models:
+            sub = other[(other["model"] == model) & (other["language"] == lang)]
+            if sub.empty:
+                continue
+            sub = sub.set_index("perturbation").loc[other_kinds]
             ax.plot(
                 other_kinds,
                 sub["absolute_macro_f1_drop"].values,
                 marker="o",
-                label=f"{model}-{lang}",
+                linewidth=1.8,
+                label=model,
             )
-    ax.axhline(0.0, linewidth=0.9)
-    ax.set_title("Strong perturbation degradation (Level 3)")
-    ax.set_ylabel("Macro-F1 drop")
-    ax.legend(ncol=3, fontsize=8, loc="upper right")
+        ax.axhline(0.0, linewidth=0.9, color="gray", linestyle="--")
+        ax.set_title(lang)
+        ax.tick_params(axis="x", rotation=20)
+        if lang == "English":
+            ax.set_ylabel("Macro-F1 drop")
+        ax.legend(fontsize=8, loc="upper right")
+    fig.suptitle("Strong perturbation degradation (Level 3)", y=1.02)
     plt.tight_layout()
-    plt.savefig(out_dir / "comparison_other_perturbations.png", dpi=150)
+    plt.savefig(out_dir / "comparison_other_perturbations.png", dpi=150, bbox_inches="tight")
     plt.close()
 
 

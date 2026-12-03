@@ -115,12 +115,27 @@ def maybe_stratified_cap(df: pd.DataFrame, max_rows: int, seed: int) -> pd.DataF
     return df.reset_index(drop=True)
 
 
+def infer_model_tag(model_name: str, explicit_tag: str | None = None) -> str:
+    """Return a clean short identifier for output filenames and result rows."""
+    if explicit_tag:
+        return explicit_tag.strip()
+    lower = model_name.lower()
+    if "bert-base-multilingual" in lower or lower == "mbert":
+        return "mbert"
+    if "muril" in lower:
+        return "muril"
+    if "indic-bert" in lower or "indicbert" in lower:
+        return "indicbert"
+    return model_name.split("/")[-1].replace("-", "_")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default="data")
     ap.add_argument("--output_dir", default="outputs/transformer")
     ap.add_argument("--language", required=True, choices=["English", "Hindi", "Marathi"])
     ap.add_argument("--model_name", default="bert-base-multilingual-cased")
+    ap.add_argument("--model_tag", default=None)
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--batch_size", type=int, default=32)
     ap.add_argument("--eval_batch_size", type=int, default=64)
@@ -140,12 +155,13 @@ def main():
     if device.type == "cpu" and args.num_threads > 0:
         torch.set_num_threads(args.num_threads)
 
+    model_tag = infer_model_tag(args.model_name, args.model_tag)
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    model_dir = out / f"mbert_{args.language.lower()}_checkpoint"
+    model_dir = out / f"{model_tag}_{args.language.lower()}_checkpoint"
 
     print(
-        f"Device: {device} | Threads: {torch.get_num_threads()} | Model: {args.model_name} | Lang: {args.language}",
+        f"Device: {device} | Threads: {torch.get_num_threads()} | Model: {args.model_name} ({model_tag}) | Lang: {args.language}",
         flush=True,
     )
     splits = load_data(args.data_dir)[args.language]
@@ -260,7 +276,7 @@ def main():
         m = score(ytrue, pred)
         rows.append(
             {
-                "model": "mbert",
+                "model": model_tag,
                 "language": args.language,
                 "perturbation": kind,
                 "severity": sev,
@@ -272,7 +288,7 @@ def main():
         for i, (gold, pr) in enumerate(zip(ytrue, pred)):
             predrows.append(
                 {
-                    "model": "mbert",
+                    "model": model_tag,
                     "language": args.language,
                     "perturbation": kind,
                     "severity": sev,
@@ -285,8 +301,8 @@ def main():
         print(f"{kind:12s} severity={sev} Macro-F1={m['macro_f1']:.4f}", flush=True)
 
     res_df = pd.DataFrame(rows)
-    res_df.to_csv(out / f"mbert_{args.language.lower()}_results.csv", index=False)
-    pd.DataFrame(predrows).to_csv(out / f"mbert_{args.language.lower()}_predictions.csv", index=False)
+    res_df.to_csv(out / f"{model_tag}_{args.language.lower()}_results.csv", index=False)
+    pd.DataFrame(predrows).to_csv(out / f"{model_tag}_{args.language.lower()}_predictions.csv", index=False)
 
     clean_f1 = float(res_df.loc[res_df["perturbation"] == "clean", "macro_f1"].iloc[0])
     deg_rows = []
@@ -295,7 +311,7 @@ def main():
         drop = clean_f1 - pf1
         deg_rows.append(
             {
-                "model": "mbert",
+                "model": model_tag,
                 "language": args.language,
                 "perturbation": r["perturbation"],
                 "severity": int(r["severity"]),
@@ -305,10 +321,11 @@ def main():
                 "relative_drop_percent": 100.0 * drop / clean_f1 if clean_f1 else 0.0,
             }
         )
-    pd.DataFrame(deg_rows).to_csv(out / f"mbert_{args.language.lower()}_degradation.csv", index=False)
+    pd.DataFrame(deg_rows).to_csv(out / f"{model_tag}_{args.language.lower()}_degradation.csv", index=False)
 
     meta = {
         "model_name": args.model_name,
+        "model_tag": model_tag,
         "language": args.language,
         "epochs": args.epochs,
         "batch_size": args.batch_size,
@@ -326,7 +343,7 @@ def main():
         "seed": args.seed,
         "duration_seconds": round(time.time() - started, 1),
     }
-    (out / f"mbert_{args.language.lower()}_metadata.json").write_text(
+    (out / f"{model_tag}_{args.language.lower()}_metadata.json").write_text(
         json.dumps(meta, indent=2), encoding="utf-8"
     )
     print(f"Finished {len(res_df)} conditions in {round(time.time()-started, 1)}s", flush=True)

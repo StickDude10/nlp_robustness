@@ -2,7 +2,9 @@
   "models_executed": {
     "logreg": "One-vs-Rest Logistic Regression with liblinear, class-balanced",
     "svm": "LinearSVC, class-balanced",
-    "bilstm": "word-level bidirectional LSTM with packed sequences and validation early stopping (up to 12 epochs)"
+    "bilstm": "word-level bidirectional LSTM with packed sequences and validation early stopping (up to 12 epochs)",
+    "mbert": "bert-base-multilingual-cased fine-tuned per language on CUDA GPU (2 epochs, batch_size=32, max_length=128, val Macro-F1 checkpointing)",
+    "muril": "google/muril-base-cased fine-tuned on Hindi and Marathi on CUDA GPU (2 epochs, batch_size=32, max_length=128, val Macro-F1 checkpointing)"
   },
   "languages": [
     "English",
@@ -24,16 +26,17 @@
     "informal",
     "romanization (Hindi/Marathi only)"
   ],
-  "total_results": 135,
-  "clean_baselines": 9,
-  "perturbed_conditions": 126,
-  "transformer_status": "mBERT runner (bert-base-multilingual-cased) updated, optimized (dynamic padding, val checkpointing), and smoke-tested on CPU; full-split training deferred due to multi-hour CPU-only runtime (~2-8h per language on 5.8 GB RAM).",
+  "total_results": 212,
+  "clean_baselines": 14,
+  "perturbed_conditions": 198,
+  "transformer_status": "mBERT (bert-base-multilingual-cased) executed on full splits for English, Hindi, and Marathi on RTX 3060 GPU; MuRIL (google/muril-base-cased) executed on full splits for Hindi and Marathi on RTX 3060 GPU.",
   "limitations": [
     "BiLSTM is scratch-trained without pretrained word embeddings.",
+    "mBERT and MuRIL are fine-tuned for 2 epochs with seed 42; MuRIL is evaluated on Hindi and Marathi only (Indic pretraining).",
     "Code-mixing and informal variants use a small manual lexicon; coverage is uneven (e.g., 19.7% English informal).",
     "Romanization uses Unidecode, not native-speaker-validated transliteration.",
     "Synthetic spelling and repetition perturbations may not represent naturally occurring errors.",
-    "Multi-seed CI analysis covers classical models (5 seeds); BiLSTM uses seed 42.",
+    "Multi-seed CI analysis covers classical models and BiLSTM (5 seeds, 42-46); transformers use seed 42.",
     "Datasets differ in source, domain, collection and annotation; cross-language clean-score comparisons are confounded."
   ]
 }

@@ -17,7 +17,7 @@ st.set_page_config(
     layout="wide",
 )
 st.title("Multilingual Sentiment Robustness Demo")
-st.caption("English • Hindi • Marathi | Live: Logistic Regression & LinearSVC | Offline Study: + BiLSTM (mBERT planned, not yet executed)")
+st.caption("English • Hindi • Marathi | Live: Logistic Regression & LinearSVC | Offline Study: + BiLSTM, mBERT & MuRIL")
 
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
@@ -178,16 +178,16 @@ with st.sidebar:
     st.divider()
     st.caption(
         "Model coverage: Logistic Regression & LinearSVC run live here. "
-        "Converged BiLSTM (packed sequences + validation early stopping) is included in the offline benchmark tab. "
-        "mBERT (`bert-base-multilingual-cased`) is optimized and smoke-tested in `run_transformer_comparison.py`, with full-split runs deferred on CPU."
+        "Converged BiLSTM, mBERT (`bert-base-multilingual-cased`), and MuRIL (`google/muril-base-cased`, Hindi & Marathi) "
+        "are included in the offline benchmark tab."
     )
 
-tab_live, tab_bench = st.tabs(["Live Single-Example Probe", "Verified Offline Results (135 Conditions)"])
+tab_live, tab_bench = st.tabs(["Live Single-Example Probe", "Verified Offline Results (212 Conditions)"])
 
 with tab_live:
     st.info(
         "Single-sentence probing demonstrates model behavior on one input at a time. "
-        "It is **not** a substitute for the 135-condition aggregate evaluation shown in the second tab."
+        "It is **not** a substitute for the 212-condition aggregate evaluation shown in the second tab."
     )
     current_examples = EXAMPLES_BY_SETTING[language][kind]
     setting_key = (language, kind, severity)
@@ -283,8 +283,8 @@ with tab_live:
 with tab_bench:
     st.subheader("Aggregate Comparative Results (Macro-F1)")
     st.caption(
-        "Read directly from verified `outputs/*.csv` files generated across 3 executed models × 3 languages "
-        "(9 clean baselines + 126 perturbed conditions = 135 total conditions). mBERT has not been executed."
+        "Read directly from verified `outputs/*.csv` files generated across 5 executed models × 3 languages "
+        "(14 clean baselines + 198 perturbed conditions = 212 total conditions; MuRIL evaluated on Hindi & Marathi)."
     )
     clean_csv = OUTPUT_DIR / "model_comparison_clean_summary.csv"
     severe_csv = OUTPUT_DIR / "model_comparison_severe_summary.csv"
@@ -326,7 +326,7 @@ with tab_bench:
 
         ms_csv = OUTPUT_DIR / "multiseed_summary.csv"
         if ms_csv.exists():
-            st.markdown(f"**5-Seed Statistical Uncertainty (Seeds 42–46, Classical Models) — {lang_label}**")
+            st.markdown(f"**5-Seed Statistical Uncertainty (Seeds 42–46, LR, SVM & BiLSTM) — {lang_label}**")
             ms_df = pd.read_csv(ms_csv)
             ms_sub = filter_lang(ms_df[(ms_df["perturbation"] == "clean") | (ms_df["severity"] == 3)])
             st.dataframe(ms_sub, width="stretch", hide_index=True)
@@ -363,9 +363,9 @@ with tab_bench:
 with st.expander("Method and limitations"):
     st.markdown(
         """
-        - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced) and class-balanced `LinearSVC` with character TF-IDF (2–4 character n-grams, max 3,000 features, sublinear TF), plus a scratch-trained word-level BiLSTM using `pack_padded_sequence` and validation early stopping (up to 12 epochs) in offline scripts.
-        - **Transformer status:** `bert-base-multilingual-cased` (mBERT) runner in `run_transformer_comparison.py` is implemented, optimized with dynamic batch padding, and smoke-tested on CPU; full-split transformer runs are not yet executed due to CPU-only runtime (~2–8h per language on 5.8 GB RAM).
-        - **Multi-seed uncertainty:** 5-seed (42–46) 95% CI and paired t-tests are included for Logistic Regression and LinearSVC; BiLSTM uses seed 42.
+        - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced) and class-balanced `LinearSVC` with character TF-IDF (2–4 character n-grams, max 3,000 features, sublinear TF), plus a scratch-trained word-level BiLSTM (`pack_padded_sequence` + validation early stopping), full-split `mBERT` (`bert-base-multilingual-cased`), and full-split `MuRIL` (`google/muril-base-cased` on Hindi & Marathi) in offline scripts.
+        - **Transformer execution:** `mBERT` (English, Hindi, Marathi) and `MuRIL` (Hindi, Marathi) were fine-tuned for 2 epochs (`batch_size=32`, `max_length=128`, `lr=2e-5`, validation Macro-F1 checkpointing) on an NVIDIA RTX 3060 GPU.
+        - **Multi-seed uncertainty:** 5-seed (42–46) 95% CI and paired t-tests cover Logistic Regression, LinearSVC, and BiLSTM; mBERT and MuRIL use seed 42.
         - **Perturbations:** Synthetic grapheme deletion (`spelling`), grapheme duplication (`repetition`), lexical `code_mixing`, `informal` substitutions, and `romanization` (Unidecode proxy for Hindi and Marathi only).
         - **Romanization limitation:** Unidecode is an automatic transliteration proxy, not native-speaker-validated Romanization.
         - **Severity levels:** Level 0 is clean; 1 mild, 2 moderate, 3 severe.
