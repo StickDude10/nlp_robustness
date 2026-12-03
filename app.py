@@ -55,7 +55,8 @@ PERT_LABELS = {
     "repetition": "Character Repetition",
     "code_mixing": "Code-Mixing",
     "informal": "Informal Shorthand",
-    "romanization": "Romanization (Dev -> Latin)",
+    "romanization": "Romanization (Unidecode)",
+    "romanization_phonetic": "Phonetic Romanization (Schwa-Aware + Emojis)",
 }
 
 EXAMPLES_BY_SETTING = {
@@ -81,6 +82,9 @@ EXAMPLES_BY_SETTING = {
             "You always send your message before tonight, thanks because you are really great.",
         ],
         "romanization": [
+            "Romanization is applicable only to Hindi and Marathi. Select another perturbation for English.",
+        ],
+        "romanization_phonetic": [
             "Romanization is applicable only to Hindi and Marathi. Select another perturbation for English.",
         ],
     },
@@ -110,6 +114,11 @@ EXAMPLES_BY_SETTING = {
             "देश के लोगों ने मिलकर सरकार के काम की जमकर सराहना की है।",
             "लगातार खराब मौसम और देरी के कारण सभी यात्री बहुत परेशान और दुखी थे।",
         ],
+        "romanization_phonetic": [
+            "संभव है कि यह फिल्म बहुत अच्छा काम करे और दर्शकों को पसंद आए 😀",
+            "सरकार की योजनाओं से लोगों को वास्तविक लाभ मिला है 👍",
+            "खराब मौसम और देरी के कारण सभी यात्री बहुत परेशान और दुखी थे 😞",
+        ],
     },
     "Marathi": {
         "spelling": [
@@ -137,6 +146,11 @@ EXAMPLES_BY_SETTING = {
             "देशातील सर्व लोकांना या चांगल्या कामाबद्दल हार्दिक शुभेच्छा आणि खूप प्रेम.",
             "वेळेवर मदत न मिळाल्यामुळे सामान्य नागरिक खूप दुःखी आणि नाराज आहेत.",
         ],
+        "romanization_phonetic": [
+            "तुम्ही खूप छान काम केले आहे आणि मला हे खूप आवडले 👍",
+            "देशातील सर्व लोकांना या चांगल्या कामाबद्दल हार्दिक शुभेच्छा 😀",
+            "वेळेवर मदत न मिळाल्यामुळे सामान्य नागरिक खूप दुःखी आणि नाराज आहेत 😞",
+        ],
     },
 }
 
@@ -145,7 +159,8 @@ PERTURBATION_HELP = {
     "repetition": "Duplicates 1 grapheme in selected words with at least 2 graphemes (20% / 45% / 75%).",
     "code_mixing": "Replaces selected lexicon words with bilingual equivalents (25% / 60% / 100%).",
     "informal": "Replaces selected lexicon words with informal or colloquial variants (25% / 60% / 100%).",
-    "romanization": "Transliterates selected Devanagari tokens to Latin script via Unidecode (Hindi & Marathi only; 25% / 60% / 100%).",
+    "romanization": "Transliterates selected Devanagari tokens via Unidecode (Hindi & Marathi only; strips emojis).",
+    "romanization_phonetic": "Schwa-aware phonetic Romanization preserving emojis, punctuation, and anusvara (Hindi & Marathi only).",
 }
 
 CHART_INFO = [
@@ -153,6 +168,11 @@ CHART_INFO = [
         "comparison_clean_macro_f1.png",
         "Clean-Test Macro-F1 Across Models & Languages",
         "Transformers lead clean performance on all three datasets (mBERT 0.657 English; MuRIL 0.729 Hindi, 0.748 Marathi).",
+    ),
+    (
+        "comparison_unidecode_vs_phonetic.png",
+        "Unidecode Artifacts vs. Phonetic Schwa-Aware Romanization (Level 3)",
+        "Fixing Unidecode artifacts and preserving emojis recovers MuRIL by +0.302 on Hindi (0.290 → 0.591) and +0.108 on Marathi (0.523 → 0.631).",
     ),
     (
         "comparison_romanization_drop.png",
@@ -279,6 +299,9 @@ def load_offline_artifacts():
         "per_class": "per_class_f1_summary.csv",
         "hindi_script": "hindi_script_breakdown.csv",
         "qualitative": "qualitative_error_examples.csv",
+        "phonetic_cmp": "phonetic_romanization_comparison.csv",
+        "phonetic_collapse": "phonetic_romanization_collapse.csv",
+        "phonetic_ms": "phonetic_romanization_multiseed.csv",
     }
     for key, fname in files.items():
         path = OUTPUT_DIR / fname
@@ -610,7 +633,7 @@ with tab_live:
             width="stretch",
         )
 
-    if language == "English" and kind == "romanization":
+    if language == "English" and kind in ("romanization", "romanization_phonetic"):
         st.warning("Romanization is applicable only to Hindi and Marathi. Select another perturbation for English.")
     elif not sentence.strip():
         st.warning("Enter non-empty text to run a comparison.")
@@ -927,6 +950,68 @@ with tab_bench:
                     "illustrating `Unidecode` consonant-cluster strings (e.g., `sNbhv`), character-repetition OOV breaks, and Marathi negation code-mixing."
                 )
 
+        # 8. Unidecode vs. Phonetic Romanization Follow-Up (Addressing Limitation #4)
+        if "phonetic_cmp" in artifacts and bench_lang in ("All Languages", "Hindi", "Marathi"):
+            st.divider()
+            st.markdown("**9. Unidecode vs. Phonetic Schwa-Aware Romanization (All 5 Models)**")
+            ph_df = filter_df(artifacts["phonetic_cmp"])
+            ph_l3 = ph_df[ph_df["severity"] == 3].copy()
+            if not ph_l3.empty:
+                melted_ph = ph_l3.melt(
+                    id_vars=["model", "language"],
+                    value_vars=["clean_macro_f1", "phonetic_macro_f1", "unidecode_macro_f1"],
+                    var_name="Condition",
+                    value_name="MacroF1",
+                )
+                melted_ph["Model"] = melted_ph["model"].map(MODEL_SHORT)
+                melted_ph["Condition"] = melted_ph["Condition"].map(
+                    {
+                        "clean_macro_f1": "Clean Baseline",
+                        "phonetic_macro_f1": "Phonetic Romanization (L3)",
+                        "unidecode_macro_f1": "Unidecode Romanization (L3)",
+                    }
+                )
+                ph_chart_base = (
+                    alt.Chart(melted_ph)
+                    .mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
+                    .encode(
+                        x=alt.X(
+                            "Model:N",
+                            title=None,
+                            sort=[MODEL_SHORT[m] for m in MODEL_ORDER if m in active_models],
+                            axis=alt.Axis(labelAngle=0),
+                        ),
+                        xOffset=alt.XOffset(
+                            "Condition:N",
+                            sort=["Clean Baseline", "Phonetic Romanization (L3)", "Unidecode Romanization (L3)"],
+                        ),
+                        y=alt.Y("MacroF1:Q", title="Macro-F1", scale=alt.Scale(domain=[0, 0.85])),
+                        color=alt.Color(
+                            "Condition:N",
+                            scale=alt.Scale(
+                                domain=["Clean Baseline", "Phonetic Romanization (L3)", "Unidecode Romanization (L3)"],
+                                range=["#4a5568", "#2f855a", "#c53030"],
+                            ),
+                            legend=alt.Legend(orient="top", title=None),
+                        ),
+                        tooltip=["language:N", "Model:N", "Condition:N", alt.Tooltip("MacroF1:Q", format=".3f")],
+                    )
+                )
+                if bench_lang == "All Languages" and melted_ph["language"].nunique() > 1:
+                    ph_chart = ph_chart_base.properties(width=320, height=280).facet(
+                        column=alt.Column("language:N", title=None, sort=["Hindi", "Marathi"])
+                    )
+                else:
+                    ph_chart = ph_chart_base.properties(height=300)
+                st.altair_chart(ph_chart, width="stretch")
+
+            st.dataframe(format_df(ph_df[ph_df["severity"] == 3]), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Replaces `Unidecode` with a schwa-aware, emoji-preserving phonetic transliterator (`संभव` → `sambhav`, `सरकार` → `sarkar`). "
+                "`MuRIL` recovers dramatically (`+0.302` on Hindi to `0.591`, break rate `65.9%` → `31.9%`; `+0.108` on Marathi to `0.631`), "
+                "proving much of MuRIL's prior drop came from `Unidecode` consonant-cluster artifacts. Conversely, models lacking transliteration pretraining (`LR`, `SVM`, `BiLSTM`, `mBERT`) still collapse (`0.161–0.258` Hindi)."
+            )
+
         existing_charts = [(OUTPUT_DIR / fname, title, desc) for fname, title, desc in CHART_INFO if (OUTPUT_DIR / fname).exists()]
         if existing_charts:
             st.divider()
@@ -945,7 +1030,7 @@ with st.expander("Methodology Notes & Limitations"):
         """
         - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
         - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
-        - **Romanization limitation:** `Unidecode` is an automatic transliteration proxy that introduces non-standard consonant clusters and strips emojis; native-speaker-validated Romanization is needed as a follow-up.
+        - **Romanization ablation (Limitation #4 addressed):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation ([run_phonetic_romanization_comparison.py](run_phonetic_romanization_comparison.py)) shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still fail similarly (`0.161–0.258` Hindi). Native-speaker validation of spontaneous social-media Romanization remains valuable future work.
         - **Lexicon limitation:** `code_mixing` and `informal` substitutions rely on small manual lexicons with uneven coverage across languages.
         - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in domain, size, and annotation; cross-language clean scores must not be ranked.
         """

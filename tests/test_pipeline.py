@@ -4,7 +4,7 @@ import unittest
 
 import pandas as pd
 
-from run_classical_comparison import perturb_text
+from run_classical_comparison import perturb_text, phonetic_romanize_token
 from run_demo import clean_splits
 from run_lstm_comparison import tokenize
 
@@ -58,6 +58,16 @@ class TestPipeline(unittest.TestCase):
 
         spl = perturb_text("wonderful", "spelling", 3, "English", seed=42)
         self.assertLessEqual(len(spl), len("wonderful"))
+
+    def test_phonetic_romanization_preserves_schwa_and_emojis(self):
+        self.assertEqual(phonetic_romanize_token("संभव"), "sambhav")
+        self.assertEqual(phonetic_romanize_token("सरकार"), "sarkar")
+        self.assertEqual(phonetic_romanize_token("सत्य"), "satya")
+        self.assertEqual(phonetic_romanize_token("स्वतःला"), "svatahla")
+        rom_ph = perturb_text("यह संभव है👍 😀", "romanization_phonetic", 3, "Hindi", seed=42)
+        self.assertIn("sambhav", rom_ph)
+        self.assertIn("👍", rom_ph)
+        self.assertIn("😀", rom_ph)
 
 
 if __name__ == "__main__":

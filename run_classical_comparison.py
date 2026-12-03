@@ -52,6 +52,118 @@ FRACS = {1:0.20, 2:0.45, 3:0.75}
 NON_WORD_RE = reg.compile(r"[^\p{L}\p{M}\p{N}_]")
 LEAD_PUNCT_RE = reg.compile(r"^[^\p{L}\p{M}\p{N}_]*")
 TAIL_PUNCT_RE = reg.compile(r"[^\p{L}\p{M}\p{N}_]*$")
+DEV_RUN_RE = reg.compile(r"[\u0900-\u097F]+")
+
+_DEV_CONSONANTS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+    "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
+    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z",
+    "ड़": "r", "ढ़": "rh", "फ़": "f", "य़": "y",
+    "\u0958": "q", "\u0959": "kh", "\u095a": "gh", "\u095b": "z",
+    "\u095c": "r", "\u095d": "rh", "\u095e": "f", "\u095f": "y",
+}
+_DEV_INDEP_VOWELS = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ऋ": "ri",
+    "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ॲ": "a", "ऑ": "o", "ऍ": "e",
+}
+_DEV_MATRAS = {
+    "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "ृ": "ri",
+    "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॅ": "e", "ॉ": "o", "ॆ": "e", "ॊ": "o",
+}
+_DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_DEV_LABIALS = set("पफबभम")
+
+
+def romanize_devanagari_run(run: str) -> str:
+    """Transliterate a contiguous Devanagari substring phonetically (schwa-aware)."""
+    run = unicodedata.normalize("NFC", run).translate(_DEV_DIGITS)
+    tokens = []
+    i, n = 0, len(run)
+    while i < n:
+        ch = run[i]
+        if i + 1 < n and run[i + 1] == "\u093c":
+            comp = unicodedata.normalize("NFC", ch + "\u093c")
+            ch_key = comp if comp in _DEV_CONSONANTS else ch
+            i += 2
+        else:
+            ch_key = ch
+            i += 1
+        if ch_key in _DEV_CONSONANTS:
+            rom = _DEV_CONSONANTS[ch_key]
+            if i < n and run[i] == "\u094d":
+                tokens.append({"type": "C_hal", "rom": rom, "has_vowel": False})
+                i += 1
+            elif i < n and run[i] in _DEV_MATRAS:
+                tokens.append({"type": "CV", "rom": rom + _DEV_MATRAS[run[i]], "has_vowel": True})
+                i += 1
+            else:
+                tokens.append({"type": "C_schwa", "rom": rom, "has_vowel": True, "schwa": True})
+            while i < n and run[i] in ("\u0902", "\u0901", "\u0903"):
+                mark = run[i]
+                i += 1
+                if mark in ("\u0902", "\u0901"):
+                    nxt = run[i] if i < n else ""
+                    nasal = "m" if (mark == "\u0902" and nxt in _DEV_LABIALS) else "n"
+                    tokens.append({"type": "nasal", "rom": nasal, "has_vowel": False})
+                else:
+                    tokens.append({"type": "visarga", "rom": "h", "has_vowel": False})
+        elif ch_key in _DEV_INDEP_VOWELS:
+            tokens.append({"type": "V", "rom": _DEV_INDEP_VOWELS[ch_key], "has_vowel": True})
+            while i < n and run[i] in ("\u0902", "\u0901", "\u0903"):
+                mark = run[i]
+                i += 1
+                if mark in ("\u0902", "\u0901"):
+                    nxt = run[i] if i < n else ""
+                    nasal = "m" if (mark == "\u0902" and nxt in _DEV_LABIALS) else "n"
+                    tokens.append({"type": "nasal", "rom": nasal, "has_vowel": False})
+                else:
+                    tokens.append({"type": "visarga", "rom": "h", "has_vowel": False})
+        elif ch_key == "\u093d":
+            tokens.append({"type": "other", "rom": "a", "has_vowel": True})
+        elif ch_key in ("।", "॥"):
+            tokens.append({"type": "other", "rom": ".", "has_vowel": False})
+        else:
+            tokens.append({"type": "other", "rom": ch_key, "has_vowel": False})
+
+    n_syl = sum(1 for t in tokens if t["has_vowel"])
+    out = []
+    prev_dropped = False
+    for idx, t in enumerate(tokens):
+        if t.get("schwa"):
+            prev = tokens[idx - 1] if idx > 0 else None
+            nxt = tokens[idx + 1] if idx + 1 < len(tokens) else None
+            is_final = idx == len(tokens) - 1
+            after_halant = prev is not None and prev["type"] == "C_hal"
+            if is_final:
+                # Keep schwa on monosyllables or terminal semivowel clusters (e.g., satya, mantra).
+                keep = n_syl == 1 or (after_halant and t["rom"] in ("y", "r", "v"))
+            elif after_halant or prev_dropped or idx == 0 or (nxt and nxt["type"] in ("nasal", "visarga")):
+                keep = True
+                prev_dropped = False
+            else:
+                nxt_has_voiced_vowel = False
+                if nxt:
+                    if nxt["type"] in ("CV", "V"):
+                        nxt_has_voiced_vowel = True
+                    elif nxt["type"] == "C_schwa":
+                        nxt_has_voiced_vowel = (idx + 1) < (len(tokens) - 1)
+                keep = not nxt_has_voiced_vowel
+                prev_dropped = not keep
+            out.append(t["rom"] + ("a" if keep else ""))
+        else:
+            prev_dropped = False
+            out.append(t["rom"])
+    return "".join(out)
+
+
+def phonetic_romanize_token(token: str) -> str:
+    """Romanize only Devanagari runs inside a token, preserving emojis and punctuation."""
+    return DEV_RUN_RE.sub(lambda m: romanize_devanagari_run(m.group(0)), unicodedata.normalize("NFC", token))
 
 def graphemes(word):
     return reg.findall(r"\X", word)
@@ -70,6 +182,11 @@ def perturb_text(text, kind, severity, language, seed):
         frac = {1:.25, 2:.60, 3:1.0}[severity]
         chosen = set(select(eligible, frac))
         return " ".join(unidecode(w) if i in chosen else w for i,w in enumerate(words))
+    if kind == "romanization_phonetic":
+        eligible = [i for i,w in enumerate(words) if reg.search(r"\p{Devanagari}", w)]
+        frac = {1:.25, 2:.60, 3:1.0}[severity]
+        chosen = set(select(eligible, frac))
+        return " ".join(phonetic_romanize_token(w) if i in chosen else w for i,w in enumerate(words))
     if kind == "spelling":
         eligible = [i for i,w in enumerate(words) if len(graphemes(w)) >= 5 and reg.search(r"\p{L}",w)]
         chosen = select(eligible, FRACS[severity])

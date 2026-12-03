@@ -1,0 +1,34 @@
+{
+  "purpose": "Compare Unidecode Romanization proxy vs. schwa-aware emoji-preserving Phonetic Romanization",
+  "seed": 42,
+  "multiseed": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "languages": [
+    "Hindi",
+    "Marathi"
+  ],
+  "models_all": [
+    "logreg",
+    "svm",
+    "bilstm",
+    "mbert",
+    "muril"
+  ],
+  "models_multiseed": [
+    "logreg",
+    "svm",
+    "bilstm"
+  ],
+  "saved_checkpoints_used": [
+    "outputs/transformer/mbert_hindi_checkpoint",
+    "outputs/transformer/mbert_marathi_checkpoint",
+    "outputs/muril/muril_hindi_checkpoint",
+    "outputs/muril/muril_marathi_checkpoint"
+  ],
+  "duration_seconds": 207.1
+}
