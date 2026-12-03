@@ -166,10 +166,29 @@ def main():
     pd.DataFrame(qual_rows).to_csv(out / "qualitative_error_examples.csv", index=False)
 
     present_models = [m for m in MODEL_ORDER if m in pred_df["model"].unique()]
+    model_colors = {
+        "logreg": "#2b6cb0",
+        "svm": "#dd6b20",
+        "bilstm": "#2f855a",
+        "mbert": "#c53030",
+        "muril": "#6b46c1",
+    }
+    model_labels = {
+        "logreg": "LogReg",
+        "svm": "LinearSVC",
+        "bilstm": "BiLSTM",
+        "mbert": "mBERT",
+        "muril": "MuRIL",
+    }
+    class_colors = {"negative": "#c53030", "neutral": "#ed8936", "positive": "#2f855a"}
 
     # Chart 1: Romanization predicted-class collapse (Hindi & Marathi)
-    fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.8), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(15.0, 5.1), sharey=True)
     for ax, lang in zip(axes, ["Hindi", "Marathi"]):
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.yaxis.grid(True, linestyle="--", alpha=0.35, zorder=0)
+        ax.set_axisbelow(True)
         labels_x = []
         neg_vals, neu_vals, pos_vals = [], [], []
         for m in present_models:
@@ -184,27 +203,59 @@ def main():
                 if sub.empty:
                     continue
                 row = sub.iloc[0]
-                labels_x.append(f"{m}\n{tag}")
+                labels_x.append(f"{model_labels[m]}\n{tag}")
                 neg_vals.append(row["pred_pct_negative"])
                 neu_vals.append(row["pred_pct_neutral"])
                 pos_vals.append(row["pred_pct_positive"])
         x = np.arange(len(labels_x))
-        ax.bar(x, neg_vals, label="negative")
-        ax.bar(x, neu_vals, bottom=neg_vals, label="neutral")
-        ax.bar(x, pos_vals, bottom=np.array(neg_vals) + np.array(neu_vals), label="positive")
+        b_neg = ax.bar(x, neg_vals, color=class_colors["negative"], label="negative", zorder=3)
+        b_neu = ax.bar(x, neu_vals, bottom=neg_vals, color=class_colors["neutral"], label="neutral", zorder=3)
+        b_pos = ax.bar(
+            x,
+            pos_vals,
+            bottom=np.array(neg_vals) + np.array(neu_vals),
+            color=class_colors["positive"],
+            label="positive",
+            zorder=3,
+        )
+        # Annotate dominant segments (>= 18%) for instant readability
+        for idx_bar in range(len(x)):
+            nv, uv, pv = neg_vals[idx_bar], neu_vals[idx_bar], pos_vals[idx_bar]
+            if nv >= 18:
+                ax.text(x[idx_bar], nv / 2, f"{nv:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+            if uv >= 18:
+                ax.text(x[idx_bar], nv + uv / 2, f"{uv:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+            if pv >= 18:
+                ax.text(x[idx_bar], nv + uv + pv / 2, f"{pv:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+        for sep in range(1, len(x) - 1, 2):
+            ax.axvline(sep + 0.5, color="#cbd5e0", linestyle=":", linewidth=1.0)
         ax.set_xticks(x)
         ax.set_xticklabels(labels_x, fontsize=7.5)
         ax.set_ylim(0, 105)
-        ax.set_title(f"{lang}: Predicted Class Share (Clean vs Severe Romanization)")
+        ax.set_title(f"{lang}: Predicted Class Share (Clean vs. Severe Romanization)", fontweight="bold")
         if lang == "Hindi":
             ax.set_ylabel("Predicted Share (%)")
-    axes[1].legend(title="Predicted Class", loc="upper right")
-    plt.tight_layout()
-    plt.savefig(out / "comparison_romanization_collapse.png", dpi=150)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        title="Predicted Class",
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.01),
+        ncol=3,
+        frameon=False,
+        fontsize=9,
+    )
+    plt.tight_layout(rect=[0, 0, 1, 0.90])
+    plt.savefig(out / "comparison_romanization_collapse.png", dpi=180, bbox_inches="tight")
     plt.close()
 
     # Chart 2: Clean-correct -> perturbed-wrong break rate at Level 3
-    fig, ax = plt.subplots(figsize=(12.5, 5.0))
+    fig, ax = plt.subplots(figsize=(12.8, 5.2))
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.yaxis.grid(True, linestyle="--", alpha=0.45, zorder=0)
+    ax.set_axisbelow(True)
     combos = [
         ("English", "spelling", "Eng\nSpell"),
         ("English", "repetition", "Eng\nRep"),
@@ -228,14 +279,38 @@ def main():
             vals.append(float(sub.iloc[0]["clean_correct_broken_percent"]) if not sub.empty else np.nan)
         offsets = x + (idx - (len(present_models) - 1) / 2.0) * w
         valid = [i for i, v in enumerate(vals) if not np.isnan(v)]
-        ax.bar(offsets[valid], [vals[i] for i in valid], width=w, label=m)
+        bars = ax.bar(
+            offsets[valid],
+            [vals[i] for i in valid],
+            width=w,
+            color=model_colors[m],
+            label=model_labels[m],
+            zorder=3,
+        )
+        for bar, v in zip(bars, [vals[i] for i in valid]):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                v + 1.0,
+                f"{v:.0f}%",
+                ha="center",
+                va="bottom",
+                fontsize=7,
+                rotation=90,
+            )
     ax.set_xticks(x)
     ax.set_xticklabels([c[2] for c in combos])
+    ax.set_ylim(0, 82)
     ax.set_ylabel("Clean-Correct Predictions Broken (%)")
-    ax.set_title("Clean-Correct to Perturbed-Wrong Break Rate (Level 3)")
-    ax.legend(title="Model", ncol=len(present_models), fontsize=8)
+    ax.set_title("Clean-Correct to Perturbed-Wrong Break Rate (Level 3)", pad=28, fontsize=12, fontweight="bold")
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.09),
+        ncol=len(present_models),
+        frameon=False,
+        fontsize=9,
+    )
     plt.tight_layout()
-    plt.savefig(out / "comparison_flip_rates.png", dpi=150)
+    plt.savefig(out / "comparison_flip_rates.png", dpi=180, bbox_inches="tight")
     plt.close()
 
     print("Saved error analysis CSVs and charts to outputs/.")

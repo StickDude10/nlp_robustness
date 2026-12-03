@@ -131,19 +131,60 @@ def build_summaries(out_dir: Path, data_dir: Path) -> None:
     )
 
     present_models = [m for m in MODEL_ORDER if m in clean["model"].unique()]
+    model_colors = {
+        "logreg": "#2b6cb0",
+        "svm": "#dd6b20",
+        "bilstm": "#2f855a",
+        "mbert": "#c53030",
+        "muril": "#6b46c1",
+    }
+    model_labels = {
+        "logreg": "LogReg",
+        "svm": "LinearSVC",
+        "bilstm": "BiLSTM",
+        "mbert": "mBERT",
+        "muril": "MuRIL",
+    }
+
+    def style_ax(ax):
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.yaxis.grid(True, linestyle="--", alpha=0.45, zorder=0)
+        ax.set_axisbelow(True)
 
     # 1. Clean Macro-F1 chart
     pivot_clean = clean.pivot(index="language", columns="model", values="macro_f1")[
         present_models
     ].loc[["English", "Hindi", "Marathi"]]
-    ax = pivot_clean.plot(kind="bar", figsize=(9.5, 4.8), ylim=(0.0, 1.0))
-    ax.set_title("Clean-text Macro-F1 by model and language")
+    fig, ax = plt.subplots(figsize=(9.6, 5.0))
+    pivot_clean.plot(
+        kind="bar",
+        ax=ax,
+        ylim=(0.0, 0.92),
+        width=0.76,
+        color=[model_colors[m] for m in present_models],
+        zorder=3,
+    )
+    style_ax(ax)
+    ax.set_title("Clean-Test Macro-F1 by Model and Language", pad=28, fontsize=12, fontweight="bold")
     ax.set_ylabel("Macro-F1")
     ax.set_xlabel("")
     ax.tick_params(axis="x", rotation=0)
-    ax.legend(title="Model", ncol=len(present_models), fontsize=8)
+    for container in ax.containers:
+        labels = [f"{v:.2f}" if v > 0 else "" for v in container.datavalues]
+        ax.bar_label(container, labels=labels, padding=2, fontsize=7.5, rotation=90)
+    handles, _ = ax.get_legend_handles_labels()
+    ax.legend(
+        handles,
+        [model_labels[m] for m in present_models],
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.09),
+        ncol=len(present_models),
+        frameon=False,
+        fontsize=9,
+    )
     plt.tight_layout()
-    plt.savefig(out_dir / "comparison_clean_macro_f1.png", dpi=150)
+    plt.savefig(out_dir / "comparison_clean_macro_f1.png", dpi=180, bbox_inches="tight")
     plt.close()
 
     # 2. Severe Romanization drop chart
@@ -152,42 +193,91 @@ def build_summaries(out_dir: Path, data_dir: Path) -> None:
     )
     rom_models = [m for m in MODEL_ORDER if m in rom_pivot.columns]
     rom = rom_pivot[rom_models].loc[["Hindi", "Marathi"]]
-    ax = rom.plot(kind="bar", figsize=(9.5, 4.8))
-    ax.set_title("Strong Romanization: clean-to-perturbed Macro-F1 drop")
-    ax.set_ylabel("Macro-F1 drop")
+    fig, ax = plt.subplots(figsize=(9.2, 4.9))
+    rom.plot(
+        kind="bar",
+        ax=ax,
+        ylim=(0.0, 0.62),
+        width=0.72,
+        color=[model_colors[m] for m in rom_models],
+        zorder=3,
+    )
+    style_ax(ax)
+    ax.set_title("Severe (Level-3) Romanization: Macro-F1 Drop", pad=28, fontsize=12, fontweight="bold")
+    ax.set_ylabel("Macro-F1 Drop (Clean - Perturbed)")
     ax.set_xlabel("")
     ax.tick_params(axis="x", rotation=0)
-    ax.legend(title="Model", ncol=len(rom_models), fontsize=8)
+    for container in ax.containers:
+        ax.bar_label(container, fmt="%.2f", padding=3, fontsize=8.5)
+    handles, _ = ax.get_legend_handles_labels()
+    ax.legend(
+        handles,
+        [model_labels[m] for m in rom_models],
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.09),
+        ncol=len(rom_models),
+        frameon=False,
+        fontsize=9,
+    )
     plt.tight_layout()
-    plt.savefig(out_dir / "comparison_romanization_drop.png", dpi=150)
+    plt.savefig(out_dir / "comparison_romanization_drop.png", dpi=180, bbox_inches="tight")
     plt.close()
 
-    # 3. Other Level-3 perturbations chart (1x3 panels by language for readability across 5 models)
+    # 3. Other Level-3 perturbations chart (1x3 panels by language, shared top legend)
     other_kinds = ["spelling", "repetition", "code_mixing", "informal"]
+    kind_labels = ["Spelling", "Repetition", "Code-Mix", "Informal"]
     other = severe[severe["perturbation"].isin(other_kinds)]
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.6), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.8), sharey=True)
+    legend_handles = {}
     for ax, lang in zip(axes, ["English", "Hindi", "Marathi"]):
+        style_ax(ax)
         for model in present_models:
             sub = other[(other["model"] == model) & (other["language"] == lang)]
             if sub.empty:
                 continue
             sub = sub.set_index("perturbation").loc[other_kinds]
-            ax.plot(
-                other_kinds,
-                sub["absolute_macro_f1_drop"].values,
+            y_vals = sub["absolute_macro_f1_drop"].values
+            (line,) = ax.plot(
+                kind_labels,
+                y_vals,
                 marker="o",
-                linewidth=1.8,
-                label=model,
+                linewidth=2.0,
+                markersize=5.5,
+                color=model_colors[model],
+                label=model_labels[model],
+                zorder=3,
             )
-        ax.axhline(0.0, linewidth=0.9, color="gray", linestyle="--")
-        ax.set_title(lang)
-        ax.tick_params(axis="x", rotation=20)
+            legend_handles[model] = line
+            for xi, yv in enumerate(y_vals):
+                if yv >= 0.06:
+                    ax.annotate(
+                        f"{yv:.2f}",
+                        (xi, yv),
+                        textcoords="offset points",
+                        xytext=(0, 6),
+                        ha="center",
+                        fontsize=7.5,
+                        color=model_colors[model],
+                        fontweight="bold",
+                    )
+        ax.axhline(0.0, linewidth=0.9, color="gray", linestyle="--", zorder=1)
+        ax.set_title(lang, fontsize=11, fontweight="bold")
+        ax.set_ylim(-0.03, 0.34)
+        ax.tick_params(axis="x", rotation=15)
         if lang == "English":
-            ax.set_ylabel("Macro-F1 drop")
-        ax.legend(fontsize=8, loc="upper right")
-    fig.suptitle("Strong perturbation degradation (Level 3)", y=1.02)
-    plt.tight_layout()
-    plt.savefig(out_dir / "comparison_other_perturbations.png", dpi=150, bbox_inches="tight")
+            ax.set_ylabel("Macro-F1 Drop (Clean - Perturbed)")
+    fig.legend(
+        [legend_handles[m] for m in present_models if m in legend_handles],
+        [model_labels[m] for m in present_models if m in legend_handles],
+        loc="upper center",
+        bbox_to_anchor=(0.5, 0.96),
+        ncol=len(present_models),
+        frameon=False,
+        fontsize=9.5,
+    )
+    fig.suptitle("Level-3 Degradation Across Non-Script Perturbations", y=1.02, fontsize=12.5, fontweight="bold")
+    plt.tight_layout(rect=[0, 0, 1, 0.91])
+    plt.savefig(out_dir / "comparison_other_perturbations.png", dpi=180, bbox_inches="tight")
     plt.close()
 
 

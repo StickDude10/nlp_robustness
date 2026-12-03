@@ -140,9 +140,17 @@ def summarize_multiseed(raw_df: pd.DataFrame) -> pd.DataFrame:
 
 def plot_multiseed_ci(summary_df: pd.DataFrame, out_dir: Path) -> None:
     sev3 = summary_df[summary_df["severity"] == 3].copy()
-    models = [m for m in ["bilstm", "logreg", "svm"] if m in sev3["model"].unique()]
+    models = [m for m in ["logreg", "svm", "bilstm"] if m in sev3["model"].unique()]
+    model_colors = {"logreg": "#2b6cb0", "svm": "#dd6b20", "bilstm": "#2f855a"}
+    model_labels = {"logreg": "LogReg", "svm": "LinearSVC", "bilstm": "BiLSTM"}
     langs = ["English", "Hindi", "Marathi"]
-    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.8))
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.0))
+
+    for ax in axes:
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.yaxis.grid(True, linestyle="--", alpha=0.45, zorder=0)
+        ax.set_axisbelow(True)
 
     # Left: Clean Macro-F1 with 95% CI
     clean = summary_df[summary_df["perturbation"] == "clean"]
@@ -150,28 +158,38 @@ def plot_multiseed_ci(summary_df: pd.DataFrame, out_dir: Path) -> None:
     w = 0.25
     for idx, m in enumerate(models):
         sub = clean[clean["model"] == m].set_index("language").loc[langs]
-        axes[0].bar(
+        bars = axes[0].bar(
             x + (idx - (len(models) - 1) / 2) * w,
             sub["macro_f1_mean"],
             width=w,
             yerr=sub["macro_f1_ci95_half"],
             capsize=3,
-            label=m,
+            color=model_colors[m],
+            label=model_labels[m],
+            zorder=3,
         )
+        for bar, val, ci in zip(bars, sub["macro_f1_mean"], sub["macro_f1_ci95_half"]):
+            axes[0].text(
+                bar.get_x() + bar.get_width() / 2,
+                val + ci + 0.015,
+                f"{val:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=7.5,
+            )
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(langs)
-    axes[0].set_ylim(0.0, 1.0)
+    axes[0].set_ylim(0.0, 0.85)
     axes[0].set_ylabel("Macro-F1 (mean ± 95% CI)")
-    axes[0].set_title("5-Seed Clean Macro-F1")
-    axes[0].legend(title="Model")
+    axes[0].set_title("5-Seed Clean Macro-F1", fontweight="bold")
 
-    # Right: Severe Level-3 key stress conditions (English repetition, Hindi/Marathi romanization & code_mixing)
+    # Right: Severe Level-3 key stress conditions
     targets = [
         ("English", "repetition", "Eng\nRep"),
+        ("Hindi", "repetition", "Hin\nRep"),
         ("Hindi", "romanization", "Hin\nRom"),
         ("Marathi", "romanization", "Mar\nRom"),
         ("Marathi", "code_mixing", "Mar\nCM"),
-        ("Marathi", "informal", "Mar\nInf"),
     ]
     tx = np.arange(len(targets))
     for idx, m in enumerate(models):
@@ -180,22 +198,37 @@ def plot_multiseed_ci(summary_df: pd.DataFrame, out_dir: Path) -> None:
             row = sev3[(sev3["model"] == m) & (sev3["language"] == lang) & (sev3["perturbation"] == pert)]
             means.append(float(row["drop_mean"].iloc[0]))
             cis.append(float(row["drop_ci95_half"].iloc[0]))
-        axes[1].bar(
+        bars = axes[1].bar(
             tx + (idx - (len(models) - 1) / 2) * w,
             means,
             width=w,
             yerr=cis,
             capsize=3,
-            label=m,
+            color=model_colors[m],
+            label=model_labels[m],
+            zorder=3,
         )
+        for bar, val, ci in zip(bars, means, cis):
+            if val >= 0.03:
+                axes[1].text(
+                    bar.get_x() + bar.get_width() / 2,
+                    val + ci + 0.01,
+                    f"{val:.2f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7,
+                    rotation=90,
+                )
     axes[1].set_xticks(tx)
     axes[1].set_xticklabels([t[2] for t in targets])
-    axes[1].set_ylabel("Macro-F1 drop (mean ± 95% CI)")
-    axes[1].set_title("5-Seed Severe Degradation (Level 3)")
-    axes[1].legend(title="Model")
+    axes[1].set_ylim(0.0, 0.63)
+    axes[1].set_ylabel("Macro-F1 Drop (mean ± 95% CI)")
+    axes[1].set_title("5-Seed Severe Degradation (Level 3)", fontweight="bold")
 
-    plt.tight_layout()
-    plt.savefig(out_dir / "comparison_multiseed_ci.png", dpi=150)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.99), ncol=len(models), frameon=False, fontsize=9.5)
+    plt.tight_layout(rect=[0, 0, 1, 0.92])
+    plt.savefig(out_dir / "comparison_multiseed_ci.png", dpi=180, bbox_inches="tight")
     plt.close()
 
 

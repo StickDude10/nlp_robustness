@@ -1,6 +1,8 @@
+import json
 import unicodedata
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -17,11 +19,44 @@ st.set_page_config(
     layout="wide",
 )
 st.title("Multilingual Sentiment Robustness Demo")
-st.caption("English • Hindi • Marathi | Live: Logistic Regression & LinearSVC | Offline Study: + BiLSTM, mBERT & MuRIL")
+st.caption(
+    "English • Hindi • Marathi | Live Probe: Classical (+ saved mBERT/MuRIL checkpoints when present) | "
+    "Offline Benchmark: 5 Models × 3 Languages × 5 Perturbations (212 Conditions)"
+)
 
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "outputs"
+
+MODEL_ORDER = ["logreg", "svm", "bilstm", "mbert", "muril"]
+MODEL_LABELS = {
+    "logreg": "Logistic Regression",
+    "svm": "LinearSVC (SVM)",
+    "bilstm": "BiLSTM (Converged)",
+    "mbert": "mBERT (bert-base-multilingual-cased)",
+    "muril": "MuRIL (google/muril-base-cased)",
+}
+MODEL_SHORT = {
+    "logreg": "LogReg",
+    "svm": "LinearSVC",
+    "bilstm": "BiLSTM",
+    "mbert": "mBERT",
+    "muril": "MuRIL",
+}
+MODEL_COLORS = {
+    "LogReg": "#2b6cb0",
+    "LinearSVC": "#dd6b20",
+    "BiLSTM": "#2f855a",
+    "mBERT": "#c53030",
+    "MuRIL": "#6b46c1",
+}
+PERT_LABELS = {
+    "spelling": "Spelling Deletion",
+    "repetition": "Character Repetition",
+    "code_mixing": "Code-Mixing",
+    "informal": "Informal Shorthand",
+    "romanization": "Romanization (Dev -> Latin)",
+}
 
 EXAMPLES_BY_SETTING = {
     "English": {
@@ -106,12 +141,45 @@ EXAMPLES_BY_SETTING = {
 }
 
 PERTURBATION_HELP = {
-    "spelling": "Deletes 1 grapheme from selected words with at least 5 graphemes.",
-    "repetition": "Duplicates 1 grapheme in selected words with at least 2 graphemes.",
-    "code_mixing": "Replaces selected lexicon words with bilingual equivalents.",
-    "informal": "Replaces selected lexicon words with informal or colloquial variants.",
-    "romanization": "Transliterates selected Devanagari tokens to Latin script via Unidecode (Hindi & Marathi only).",
+    "spelling": "Deletes 1 grapheme from selected words with at least 5 graphemes (20% / 45% / 75%).",
+    "repetition": "Duplicates 1 grapheme in selected words with at least 2 graphemes (20% / 45% / 75%).",
+    "code_mixing": "Replaces selected lexicon words with bilingual equivalents (25% / 60% / 100%).",
+    "informal": "Replaces selected lexicon words with informal or colloquial variants (25% / 60% / 100%).",
+    "romanization": "Transliterates selected Devanagari tokens to Latin script via Unidecode (Hindi & Marathi only; 25% / 60% / 100%).",
 }
+
+CHART_INFO = [
+    (
+        "comparison_clean_macro_f1.png",
+        "Clean-Test Macro-F1 Across Models & Languages",
+        "Transformers lead clean performance on all three datasets (mBERT 0.657 English; MuRIL 0.729 Hindi, 0.748 Marathi).",
+    ),
+    (
+        "comparison_romanization_drop.png",
+        "Severe (Level-3) Romanization Drop on Hindi & Marathi",
+        "Unidecode Romanization causes sharp Macro-F1 losses across all five architectures, including mBERT and MuRIL.",
+    ),
+    (
+        "comparison_other_perturbations.png",
+        "Level-3 Degradation Across Non-Script Perturbations",
+        "Word-level BiLSTM drops sharply under character repetition across all languages, while MuRIL absorbs Marathi code-mixing.",
+    ),
+    (
+        "comparison_multiseed_ci.png",
+        "5-Seed (42–46) Mean & 95% Confidence Intervals",
+        "Confirms statistically significant drops for LR, SVM, and BiLSTM on English edits and BiLSTM on Hindi/Marathi.",
+    ),
+    (
+        "comparison_romanization_collapse.png",
+        "Predicted Class Collapse Under Severe Romanization",
+        "Hindi Romanization pushes LR (99.2%), mBERT (90.3%), and MuRIL (89.9%) to neutral, while BiLSTM collapses to negative (97.7%).",
+    ),
+    (
+        "comparison_flip_rates.png",
+        "Clean-Correct to Perturbed-Wrong Break Rate (Level 3)",
+        "Shows the percentage of cleanly correct predictions broken under Level-3 perturbations across models.",
+    ),
+]
 
 
 @st.cache_data(show_spinner="Loading cleaned training split…")
@@ -121,7 +189,7 @@ def load_cleaned_train(language: str) -> pd.DataFrame:
     return cleaned["train"]
 
 
-@st.cache_resource(show_spinner="Training the selected language model…")
+@st.cache_resource(show_spinner="Training the selected classical model…")
 def train_language_model(language: str, model_name: str):
     train = load_cleaned_train(language)
     vec = TfidfVectorizer(
@@ -143,31 +211,354 @@ def train_language_model(language: str, model_name: str):
     elif model_name == "SVM":
         model = LinearSVC(class_weight="balanced", random_state=SEED)
     else:
-        raise ValueError(f"Unsupported live model: {model_name}")
+        raise ValueError(f"Unsupported classical model: {model_name}")
     model.fit(X, train.label.astype(str))
     return vec, model, len(train)
 
 
-def classify(vec, model, sentence: str):
+def get_checkpoint_path(language: str, tag: str) -> Path:
+    folder = "transformer" if tag == "mbert" else "muril"
+    return OUTPUT_DIR / folder / f"{tag}_{language.lower()}_checkpoint"
+
+
+@st.cache_resource(show_spinner="Loading saved transformer checkpoint…")
+def load_transformer_checkpoint(ckpt_path_str: str):
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    tokenizer = AutoTokenizer.from_pretrained(ckpt_path_str)
+    model = AutoModelForSequenceClassification.from_pretrained(ckpt_path_str).to(device)
+    model.eval()
+    return tokenizer, model, device
+
+
+def classify_classical(vec, model, sentence: str):
     X = vec.transform([sentence])
     label = str(model.predict(X)[0])
     raw_scores = model.decision_function(X)
     classes = [str(c) for c in model.classes_]
     if getattr(raw_scores, "ndim", 1) == 2:
         score_row = raw_scores[0]
-        class_margins = {cls: float(val) for cls, val in zip(classes, score_row)}
-        top_margin = float(score_row.max())
+        class_scores = {cls: float(val) for cls, val in zip(classes, score_row)}
+        top_score = float(score_row.max())
     else:
         val = float(raw_scores[0])
-        class_margins = {classes[0]: -val, classes[-1]: val}
-        top_margin = abs(val)
-    return label, top_margin, class_margins
+        class_scores = {classes[0]: -val, classes[-1]: val}
+        top_score = abs(val)
+    return label, top_score, class_scores, "raw classifier decision margin (not a probability)"
+
+
+def classify_transformer(ckpt_path: Path, sentence: str):
+    import torch
+
+    tokenizer, model, device = load_transformer_checkpoint(str(ckpt_path))
+    enc = tokenizer([sentence], truncation=True, max_length=128, return_tensors="pt")
+    with torch.inference_mode():
+        logits = model(
+            input_ids=enc["input_ids"].to(device),
+            attention_mask=enc["attention_mask"].to(device),
+        ).logits[0]
+        probs = torch.softmax(logits, dim=-1).cpu().numpy()
+    id2label = model.config.id2label
+    class_probs = {str(id2label[i]): float(probs[i]) for i in range(len(probs))}
+    best_idx = int(probs.argmax())
+    return str(id2label[best_idx]), float(probs[best_idx]), class_probs, "softmax class probability (uncalibrated)"
+
+
+@st.cache_data(show_spinner=False)
+def load_offline_artifacts():
+    artifacts = {}
+    files = {
+        "results": "model_comparison_results.csv",
+        "clean": "model_comparison_clean_summary.csv",
+        "severe": "model_comparison_severe_summary.csv",
+        "coverage": "perturbation_coverage.csv",
+        "multiseed": "multiseed_summary.csv",
+        "flips": "prediction_flip_rates.csv",
+        "per_class": "per_class_f1_summary.csv",
+        "hindi_script": "hindi_script_breakdown.csv",
+        "qualitative": "qualitative_error_examples.csv",
+    }
+    for key, fname in files.items():
+        path = OUTPUT_DIR / fname
+        if path.exists():
+            artifacts[key] = pd.read_csv(path)
+    meta_path = OUTPUT_DIR / "comparative_experiment_metadata.json"
+    if meta_path.exists():
+        artifacts["meta"] = json.loads(meta_path.read_text(encoding="utf-8"))
+    return artifacts
+
+
+def format_df(df: pd.DataFrame, decimals: int = 3) -> pd.DataFrame:
+    out = df.copy()
+    for col in out.select_dtypes(include="float").columns:
+        if "pct" in col or "percent" in col:
+            out[col] = out[col].round(1)
+        elif "pvalue" in col:
+            out[col] = out[col].map(lambda v: "" if pd.isna(v) else f"{v:.2e}" if v < 1e-3 else f"{v:.4f}")
+        else:
+            out[col] = out[col].round(decimals)
+    return out
+
+
+def make_live_score_chart(score_cmp: pd.DataFrame) -> alt.Chart:
+    melted = score_cmp.melt(
+        id_vars=["Class"],
+        value_vars=["Clean Score", "Perturbed Score"],
+        var_name="Condition",
+        value_name="Score",
+    )
+    return (
+        alt.Chart(melted)
+        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+        .encode(
+            x=alt.X("Class:N", title="Sentiment Class", axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("Condition:N"),
+            y=alt.Y("Score:Q", title="Model Score / Probability"),
+            color=alt.Color(
+                "Condition:N",
+                scale=alt.Scale(
+                    domain=["Clean Score", "Perturbed Score"],
+                    range=["#2b6cb0", "#dd6b20"],
+                ),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=["Class:N", "Condition:N", alt.Tooltip("Score:Q", format=".4f")],
+        )
+        .properties(height=230)
+    )
+
+
+def make_severity_progression_chart(
+    results_df: pd.DataFrame, pert_name: str, bench_lang: str, active_models: list[str]
+) -> alt.Chart | None:
+    clean_rows = results_df[results_df["perturbation"] == "clean"].copy()
+    clean_rows["severity"] = 0
+    pert_rows = results_df[results_df["perturbation"] == pert_name].copy()
+    if pert_rows.empty:
+        return None
+    # Restrict clean baselines to languages where the perturbation exists (e.g., Hindi/Marathi for romanization)
+    valid_langs = pert_rows["language"].unique().tolist()
+    clean_rows = clean_rows[clean_rows["language"].isin(valid_langs)]
+    combined = pd.concat([clean_rows, pert_rows], ignore_index=True)
+    if bench_lang != "All Languages":
+        combined = combined[combined["language"] == bench_lang]
+    combined = combined[combined["model"].isin(active_models)]
+    if combined.empty:
+        return None
+
+    combined["Model"] = combined["model"].map(MODEL_SHORT)
+    domain_models = [MODEL_SHORT[m] for m in MODEL_ORDER if m in active_models]
+    range_colors = [MODEL_COLORS[name] for name in domain_models]
+
+    base = (
+        alt.Chart(combined)
+        .mark_line(point=alt.OverlayMarkDef(size=70, filled=True), strokeWidth=2.5)
+        .encode(
+            x=alt.X(
+                "severity:O",
+                title="Severity Level (0 = Clean)",
+                axis=alt.Axis(labelAngle=0),
+            ),
+            y=alt.Y("macro_f1:Q", title="Macro-F1", scale=alt.Scale(domain=[0, 0.85])),
+            color=alt.Color(
+                "Model:N",
+                scale=alt.Scale(domain=domain_models, range=range_colors),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=[
+                "language:N",
+                "Model:N",
+                alt.Tooltip("severity:Q", title="Level"),
+                alt.Tooltip("macro_f1:Q", title="Macro-F1", format=".3f"),
+                alt.Tooltip("accuracy:Q", title="Accuracy", format=".3f"),
+            ],
+        )
+    )
+    if bench_lang == "All Languages" and combined["language"].nunique() > 1:
+        return base.properties(width=250, height=280).facet(
+            column=alt.Column("language:N", title=None, sort=["English", "Hindi", "Marathi"])
+        )
+    return base.properties(height=310)
+
+
+def make_level3_impact_chart(
+    sev_df: pd.DataFrame,
+    flips_df: pd.DataFrame,
+    metric_choice: str,
+    bench_lang: str,
+    active_models: list[str],
+) -> alt.Chart | None:
+    if metric_choice == "Clean-Correct Broken (%)":
+        src = flips_df[flips_df["severity"] == 3].copy()
+        y_col = "clean_correct_broken_percent"
+        y_title = "Clean-Correct Broken (%)"
+        fmt = ".1f"
+    else:
+        src = sev_df.copy()
+        y_col = "absolute_macro_f1_drop"
+        y_title = "Macro-F1 Drop (Clean - L3)"
+        fmt = ".3f"
+
+    if bench_lang != "All Languages":
+        src = src[src["language"] == bench_lang]
+    src = src[src["model"].isin(active_models)].copy()
+    if src.empty:
+        return None
+
+    src["Model"] = src["model"].map(MODEL_SHORT)
+    src["Perturbation"] = src["perturbation"].map(
+        {
+            "spelling": "Spelling",
+            "repetition": "Repetition",
+            "code_mixing": "Code-Mix",
+            "informal": "Informal",
+            "romanization": "Romanization",
+        }
+    )
+    domain_models = [MODEL_SHORT[m] for m in MODEL_ORDER if m in active_models]
+    range_colors = [MODEL_COLORS[name] for name in domain_models]
+
+    base = (
+        alt.Chart(src)
+        .mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
+        .encode(
+            x=alt.X(
+                "Perturbation:N",
+                title=None,
+                sort=["Spelling", "Repetition", "Code-Mix", "Informal", "Romanization"],
+                axis=alt.Axis(labelAngle=-18),
+            ),
+            xOffset=alt.XOffset("Model:N", sort=domain_models),
+            y=alt.Y(f"{y_col}:Q", title=y_title),
+            color=alt.Color(
+                "Model:N",
+                scale=alt.Scale(domain=domain_models, range=range_colors),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=[
+                "language:N",
+                "Perturbation:N",
+                "Model:N",
+                alt.Tooltip(f"{y_col}:Q", title=y_title, format=fmt),
+            ],
+        )
+    )
+    if bench_lang == "All Languages" and src["language"].nunique() > 1:
+        return base.properties(width=250, height=280).facet(
+            column=alt.Column("language:N", title=None, sort=["English", "Hindi", "Marathi"])
+        )
+    return base.properties(height=310)
+
+
+def make_class_collapse_chart(
+    pc_df: pd.DataFrame, lang: str, pert_name: str, active_models: list[str]
+) -> alt.Chart | None:
+    sub = pc_df[
+        (pc_df["language"] == lang)
+        & (pc_df["model"].isin(active_models))
+        & ((pc_df["perturbation"] == "clean") | ((pc_df["perturbation"] == pert_name) & (pc_df["severity"] == 3)))
+    ].copy()
+    if sub.empty:
+        return None
+    sub["Condition"] = sub["perturbation"].map(lambda p: "Clean" if p == "clean" else "Level 3")
+    sub["Model"] = sub["model"].map(MODEL_SHORT)
+    melted = sub.melt(
+        id_vars=["Model", "Condition", "model"],
+        value_vars=["pred_pct_negative", "pred_pct_neutral", "pred_pct_positive"],
+        var_name="Class",
+        value_name="SharePct",
+    )
+    melted["Class"] = melted["Class"].map(
+        {
+            "pred_pct_negative": "negative",
+            "pred_pct_neutral": "neutral",
+            "pred_pct_positive": "positive",
+        }
+    )
+    model_order_short = [MODEL_SHORT[m] for m in MODEL_ORDER if m in melted["model"].unique()]
+    return (
+        alt.Chart(melted)
+        .mark_bar()
+        .encode(
+            x=alt.X("Condition:N", title=None, sort=["Clean", "Level 3"], axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("SharePct:Q", title="Predicted Class Share (%)", stack="zero", scale=alt.Scale(domain=[0, 100])),
+            color=alt.Color(
+                "Class:N",
+                scale=alt.Scale(
+                    domain=["negative", "neutral", "positive"],
+                    range=["#c53030", "#dd6b20", "#2f855a"],
+                ),
+                legend=alt.Legend(orient="top", title="Predicted Class"),
+            ),
+            column=alt.Column("Model:N", title=None, sort=model_order_short),
+            tooltip=["Model:N", "Condition:N", "Class:N", alt.Tooltip("SharePct:Q", format=".1f")],
+        )
+        .properties(width=125, height=270)
+    )
+
+
+def build_model_summary_text(model_key: str, clean_df: pd.DataFrame, sev_df: pd.DataFrame, pc_df: pd.DataFrame, fl_df: pd.DataFrame) -> str:
+    c_sub = clean_df[clean_df["model"] == model_key].set_index("language")["macro_f1"].to_dict()
+    s_sub = sev_df[sev_df["model"] == model_key]
+    clean_str = ", ".join(f"{lang} `{c_sub[lang]:.3f}`" for lang in ["English", "Hindi", "Marathi"] if lang in c_sub)
+
+    worst_line = ""
+    if not s_sub.empty:
+        worst = s_sub.sort_values("absolute_macro_f1_drop", ascending=False).iloc[0]
+        worst_line = (
+            f"Largest Level-3 drop: **{worst['language']} {worst['perturbation']}** "
+            f"(`-{worst['absolute_macro_f1_drop']:.3f}`, `{worst['relative_drop_percent']:.1f}%` relative)."
+        )
+
+    notes = {
+        "logreg": (
+            "Uses character TF–IDF (2–4 n-grams, 3,000 features) with balanced One-vs-Rest weights. "
+            "Subword n-grams absorb English character edits better than word-level models, "
+            "but full Devanagari-to-Latin script switching invalidates learned n-grams and triggers "
+            "severe neutral-class collapse on Hindi (`99.2%` neutral predictions)."
+        ),
+        "svm": (
+            "Uses the same character TF–IDF features with class-balanced `LinearSVC`. "
+            "Achieves strong clean Hindi (`0.681`) and Marathi (`0.675`) baselines and degrades less than LR "
+            "on Hindi Romanization (`0.345` vs. `0.519` drop), while showing noticeable sensitivity to "
+            "Marathi lexicon code-mixing (`0.041` drop)."
+        ),
+        "bilstm": (
+            "Scratch-trained word-level BiLSTM (`emb_dim=64`, `hidden=64/dir`, `pack_padded_sequence`, "
+            "`regex` NFC tokenizer preserving Devanagari combining marks, val Macro-F1 early stopping). "
+            "Most vulnerable to character repetition across all three languages (`0.107` Eng, `0.300` Hin, "
+            "`0.251` Mar) because single-character edits turn words into `<unk>`, and collapses toward "
+            "`negative` (`97.7%` Hin / `96.8%` Mar) under severe Romanization."
+        ),
+        "mbert": (
+            "`bert-base-multilingual-cased` fine-tuned for 2 epochs per language on RTX 3060 GPU. "
+            "Leads clean English (`0.657`) and outperforms classical baselines on clean Hindi (`0.703`) "
+            "and Marathi (`0.699`), yet still suffers neutral-class collapse under Hindi `Unidecode` "
+            "Romanization (`90.3%` neutral, `0.468` drop) and fractures under English character edits."
+        ),
+        "muril": (
+            "`google/muril-base-cased` (pretrained on 17 Indian languages with translated & transliterated text) "
+            "fine-tuned on Hindi and Marathi. Achieves the highest clean scores (`0.729` Hin, `0.748` Mar), "
+            "stays nearly invariant to Marathi code-mixing (`0.003` drop) and informal variants (`-0.003`), "
+            "and preserves higher absolute F1 under Romanization than mBERT—though `Unidecode` artifacts "
+            "still cause large drops (`0.439` Hin, `0.225` Mar) and repetition hurts (`0.063` Hin, `0.088` Mar)."
+        ),
+    }
+    return f"**Clean Macro-F1:** {clean_str}. {worst_line}\n\n{notes.get(model_key, '')}"
 
 
 with st.sidebar:
-    st.header("Experiment settings")
+    st.header("Live Probe Settings")
     language = st.selectbox("Language", list(EXAMPLES_BY_SETTING))
-    model_name = st.selectbox("Live model", ["Logistic Regression", "SVM"])
+
+    live_models = ["Logistic Regression", "SVM"]
+    for tag, label in [("mbert", "mBERT (saved checkpoint)"), ("muril", "MuRIL (saved checkpoint)")]:
+        if get_checkpoint_path(language, tag).exists():
+            live_models.append(label)
+
+    model_name = st.selectbox("Live model", live_models)
     kind = st.selectbox("Perturbation", list(PERTURBATION_HELP))
     severity = st.radio(
         "Severity",
@@ -177,17 +568,18 @@ with st.sidebar:
     st.caption(PERTURBATION_HELP[kind])
     st.divider()
     st.caption(
-        "Model coverage: Logistic Regression & LinearSVC run live here. "
-        "Converged BiLSTM, mBERT (`bert-base-multilingual-cased`), and MuRIL (`google/muril-base-cased`, Hindi & Marathi) "
-        "are included in the offline benchmark tab."
+        "Live tab runs Logistic Regression & LinearSVC (plus saved mBERT/MuRIL checkpoints when present locally). "
+        "Offline Benchmark tab presents all 212 verified conditions across 5 models and 3 languages."
     )
 
-tab_live, tab_bench = st.tabs(["Live Single-Example Probe", "Verified Offline Results (212 Conditions)"])
+tab_live, tab_bench = st.tabs(
+    ["Live Single-Example Probe", "Verified Offline Results (212 Conditions)"]
+)
 
 with tab_live:
     st.info(
-        "Single-sentence probing demonstrates model behavior on one input at a time. "
-        "It is **not** a substitute for the 212-condition aggregate evaluation shown in the second tab."
+        "Single-sentence probing demonstrates how individual inputs behave under perturbation. "
+        "It is **not** a substitute for the 212-condition aggregate evaluation in the second tab."
     )
     current_examples = EXAMPLES_BY_SETTING[language][kind]
     setting_key = (language, kind, severity)
@@ -224,12 +616,24 @@ with tab_live:
         st.warning("Enter non-empty text to run a comparison.")
     elif btn_col1.button("Compare clean and perturbed text", type="primary", width="stretch"):
         try:
-            vec, model, n_train = train_language_model(language, model_name)
             clean_input = unicodedata.normalize("NFC", sentence).strip()
             changed = perturb_text(clean_input, kind, severity, language, SEED)
 
-            original_label, original_margin, original_margins = classify(vec, model, clean_input)
-            changed_label, changed_margin, changed_margins = classify(vec, model, changed)
+            if model_name.startswith("mBERT"):
+                ckpt = get_checkpoint_path(language, "mbert")
+                original_label, original_score, original_scores, score_desc = classify_transformer(ckpt, clean_input)
+                changed_label, changed_score, changed_scores, _ = classify_transformer(ckpt, changed)
+                source_note = f"Loaded fine-tuned checkpoint from `{ckpt.relative_to(BASE_DIR)}`."
+            elif model_name.startswith("MuRIL"):
+                ckpt = get_checkpoint_path(language, "muril")
+                original_label, original_score, original_scores, score_desc = classify_transformer(ckpt, clean_input)
+                changed_label, changed_score, changed_scores, _ = classify_transformer(ckpt, changed)
+                source_note = f"Loaded fine-tuned checkpoint from `{ckpt.relative_to(BASE_DIR)}`."
+            else:
+                vec, model, n_train = train_language_model(language, model_name)
+                original_label, original_score, original_scores, score_desc = classify_classical(vec, model, clean_input)
+                changed_label, changed_score, changed_scores, _ = classify_classical(vec, model, changed)
+                source_note = f"Trained on {n_train:,} cleaned {language} training examples (val/test splits excluded)."
 
             if changed == clean_input:
                 st.warning(
@@ -238,151 +642,311 @@ with tab_live:
                     "or no Devanagari tokens for Romanization). Try another sentence, perturbation, or higher severity."
                 )
 
+            orig_words = clean_input.split()
+            pert_words = changed.split()
+            n_changed_tokens = sum(a != b for a, b in zip(orig_words, pert_words)) + abs(len(orig_words) - len(pert_words))
+
             col_a, col_b = st.columns(2)
             with col_a:
                 st.subheader("Original input")
-                st.write(clean_input)
+                st.info(clean_input)
                 st.metric("Predicted sentiment", original_label)
-                st.caption(f"Top decision margin: {original_margin:.3f} (raw classifier score, not a probability)")
-                st.caption(
-                    "Per-class margins: "
-                    + ", ".join(f"{cls}: {val:+.3f}" for cls, val in original_margins.items())
-                )
+                st.caption(f"Top score: `{original_score:.3f}` ({score_desc})")
             with col_b:
                 st.subheader("Perturbed input")
-                st.write(changed)
+                if changed != clean_input:
+                    st.warning(changed)
+                else:
+                    st.info(changed)
                 st.metric(
                     "Predicted sentiment",
                     changed_label,
                     delta="Label changed" if changed_label != original_label else "Label unchanged",
                     delta_color="inverse" if changed_label != original_label else "off",
                 )
-                st.caption(f"Top decision margin: {changed_margin:.3f} (raw classifier score, not a probability)")
                 st.caption(
-                    "Per-class margins: "
-                    + ", ".join(f"{cls}: {val:+.3f}" for cls, val in changed_margins.items())
+                    f"Top score: `{changed_score:.3f}` ({score_desc}) • "
+                    f"Tokens changed: `{n_changed_tokens}/{max(1, len(orig_words))}`"
                 )
+
+            score_cmp = pd.DataFrame(
+                {
+                    "Class": list(original_scores.keys()),
+                    "Clean Score": [round(original_scores[k], 4) for k in original_scores],
+                    "Perturbed Score": [round(changed_scores[k], 4) for k in original_scores],
+                    "Shift (Perturbed - Clean)": [
+                        round(changed_scores[k] - original_scores[k], 4) for k in original_scores
+                    ],
+                }
+            )
+            st.markdown("**Per-Class Score Comparison**")
+            sc_left, sc_right = st.columns([1.05, 1])
+            with sc_left:
+                st.dataframe(score_cmp, width="stretch", hide_index=True)
+            with sc_right:
+                st.altair_chart(make_live_score_chart(score_cmp), width="stretch")
 
             if changed != clean_input:
                 if changed_label != original_label:
-                    st.error("Prediction changed under perturbation.")
+                    st.error("Prediction flipped under perturbation.")
                 else:
-                    st.success("Prediction stayed the same under perturbation.")
+                    st.success("Prediction remained invariant under perturbation.")
 
-            st.caption(
-                f"Trained on {n_train:,} cleaned {language} training examples (val/test splits excluded). "
-                "Research demonstration only — not a calibrated classifier."
-            )
+            st.caption(f"{source_note} Research demonstration only — scores are uncalibrated.")
         except FileNotFoundError as exc:
-            st.error(f"Missing dataset file: {exc}")
-            st.info("Verify that the `data/` directory contains all required TweetEval, HindiMD, and MahaSent-GT files.")
+            st.error(f"Missing dataset or checkpoint file: {exc}")
+            st.info("Verify that `data/` contains all required TweetEval, HindiMD, and MahaSent-GT files.")
         except Exception as exc:
             st.error(f"Demo could not run: {exc}")
-            st.info("Verify the `data/` files and install packages from `requirements.txt`.")
+            st.info("Verify the `data/` files and installed dependencies.")
 
 with tab_bench:
-    st.subheader("Aggregate Comparative Results (Macro-F1)")
-    st.caption(
-        "Read directly from verified `outputs/*.csv` files generated across 5 executed models × 3 languages "
-        "(14 clean baselines + 198 perturbed conditions = 212 total conditions; MuRIL evaluated on Hindi & Marathi)."
-    )
-    clean_csv = OUTPUT_DIR / "model_comparison_clean_summary.csv"
-    severe_csv = OUTPUT_DIR / "model_comparison_severe_summary.csv"
-    cov_csv = OUTPUT_DIR / "perturbation_coverage.csv"
+    artifacts = load_offline_artifacts()
+    if {"clean", "severe", "coverage"}.issubset(artifacts.keys()):
+        clean_df = artifacts["clean"]
+        sev_df = artifacts["severe"]
+        cov_df = artifacts["coverage"]
+        meta = artifacts.get("meta", {})
 
-    if clean_csv.exists() and severe_csv.exists() and cov_csv.exists():
-        bench_lang = st.selectbox(
-            "Filter benchmark tables by language",
-            ["All Languages", "English", "Hindi", "Marathi"],
-            index=0,
-            key="bench_lang_filter",
+        # Overview KPI strip
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Executed Models", f"{clean_df['model'].nunique()}")
+        k2.metric("Total Conditions", f"{meta.get('total_results', 212)}")
+        k3.metric("Clean / Perturbed", f"{meta.get('clean_baselines', 14)} / {meta.get('perturbed_conditions', 198)}")
+        k4.metric("Evaluated Languages", f"{clean_df['language'].nunique()}")
+
+        # Per-Model Textual Summaries
+        st.subheader("Model-by-Model Findings Summary")
+        pc_all = artifacts.get("per_class", pd.DataFrame())
+        fl_all = artifacts.get("flips", pd.DataFrame())
+        model_tabs = st.tabs([MODEL_LABELS[m] for m in MODEL_ORDER])
+        for m_tab, m_key in zip(model_tabs, MODEL_ORDER):
+            with m_tab:
+                st.markdown(build_model_summary_text(m_key, clean_df, sev_df, pc_all, fl_all))
+
+        st.divider()
+        st.subheader("Interactive Benchmark Tables & Table Summaries")
+
+        f_col1, f_col2 = st.columns([1, 2])
+        with f_col1:
+            bench_lang = st.selectbox(
+                "Filter by language",
+                ["All Languages", "English", "Hindi", "Marathi"],
+                index=0,
+                key="bench_lang_filter",
+            )
+        with f_col2:
+            selected_models = st.multiselect(
+                "Filter by model",
+                options=MODEL_ORDER,
+                default=MODEL_ORDER,
+                format_func=lambda m: f"{m} — {MODEL_LABELS[m]}",
+                key="bench_model_filter",
+            )
+
+        lang_label = bench_lang
+        active_models = selected_models if selected_models else MODEL_ORDER
+
+        def filter_df(df: pd.DataFrame) -> pd.DataFrame:
+            out = df
+            if "language" in out.columns and bench_lang != "All Languages":
+                out = out[out["language"] == bench_lang]
+            if "model" in out.columns:
+                out = out[out["model"].isin(active_models)]
+            return out
+
+        # Interactive Visual Explorer
+        st.markdown("**Interactive Robustness Visual Explorer**")
+        vtab_prog, vtab_drop, vtab_collapse = st.tabs(
+            [
+                "Severity Progression (Level 0 → 3)",
+                "Level-3 Impact & Break Rates",
+                "Predicted Class Collapse",
+            ]
         )
-        lang_label = "All Languages" if bench_lang == "All Languages" else bench_lang
+        with vtab_prog:
+            if "results" in artifacts:
+                prog_opts = (
+                    ["spelling", "repetition", "code_mixing", "informal"]
+                    if bench_lang == "English"
+                    else ["romanization", "repetition", "spelling", "code_mixing", "informal"]
+                )
+                sel_pert_prog = st.selectbox(
+                    "Perturbation for severity progression",
+                    prog_opts,
+                    format_func=lambda p: PERT_LABELS.get(p, p),
+                    key="viz_prog_pert",
+                )
+                prog_chart = make_severity_progression_chart(
+                    artifacts["results"], sel_pert_prog, bench_lang, active_models
+                )
+                if prog_chart is not None:
+                    st.altair_chart(prog_chart, width="stretch")
+                    st.caption(
+                        f"Tracks Macro-F1 from Clean (`Level 0`) through mild (`1`), moderate (`2`), and severe (`3`) "
+                        f"**{PERT_LABELS.get(sel_pert_prog, sel_pert_prog)}** across the active language and model filters."
+                    )
+        with vtab_drop:
+            if not fl_all.empty:
+                impact_metric = st.radio(
+                    "Comparison metric",
+                    ["Macro-F1 Drop (Clean - Level 3)", "Clean-Correct Broken (%)"],
+                    horizontal=True,
+                    key="viz_impact_metric",
+                )
+                impact_chart = make_level3_impact_chart(
+                    sev_df, fl_all, impact_metric, bench_lang, active_models
+                )
+                if impact_chart is not None:
+                    st.altair_chart(impact_chart, width="stretch")
+                    st.caption(
+                        "Side-by-side comparison of Level-3 degradation (`Macro-F1 Drop`) or the share of cleanly correct "
+                        "predictions broken under Level-3 stress (`Clean-Correct Broken %`)."
+                    )
+        with vtab_collapse:
+            if not pc_all.empty:
+                c_col1, c_col2 = st.columns(2)
+                with c_col1:
+                    default_lang_idx = ["Hindi", "Marathi", "English"].index(bench_lang) if bench_lang in ("Hindi", "Marathi", "English") else 0
+                    collapse_lang = st.selectbox(
+                        "Language",
+                        ["Hindi", "Marathi", "English"],
+                        index=default_lang_idx,
+                        key="viz_collapse_lang",
+                    )
+                with c_col2:
+                    c_pert_opts = (
+                        ["spelling", "repetition", "code_mixing", "informal"]
+                        if collapse_lang == "English"
+                        else ["romanization", "repetition", "spelling", "code_mixing", "informal"]
+                    )
+                    collapse_pert = st.selectbox(
+                        "Level-3 Perturbation",
+                        c_pert_opts,
+                        format_func=lambda p: PERT_LABELS.get(p, p),
+                        key="viz_collapse_pert",
+                    )
+                collapse_chart = make_class_collapse_chart(
+                    pc_all, collapse_lang, collapse_pert, active_models
+                )
+                if collapse_chart is not None:
+                    st.altair_chart(collapse_chart, width="stretch")
+                    st.caption(
+                        "Reveals minority/majority class collapse: stacked shares show how each model's predicted class "
+                        "distribution shifts from Clean to Level 3."
+                    )
 
-        def filter_lang(df: pd.DataFrame) -> pd.DataFrame:
-            return df if bench_lang == "All Languages" else df[df["language"] == bench_lang]
-
+        # 1. Clean Baseline & Coverage
         c1, c2 = st.columns(2)
         with c1:
-            st.markdown(f"**Clean Baseline Summary — {lang_label}**")
-            clean_df = pd.read_csv(clean_csv)
-            st.dataframe(filter_lang(clean_df), width="stretch", hide_index=True)
+            st.markdown(f"**1. Clean Baseline Summary — {lang_label}**")
+            clean_sub = filter_df(clean_df)
+            st.dataframe(format_df(clean_sub), width="stretch", hide_index=True)
+            if not clean_sub.empty:
+                leaders = []
+                for lang, grp in clean_sub.groupby("language"):
+                    best = grp.sort_values("macro_f1", ascending=False).iloc[0]
+                    leaders.append(f"{lang}: `{best['model']}` (`{best['macro_f1']:.3f}`)")
+                st.caption(
+                    "**Summary:** Clean Macro-F1 leaders in current selection — "
+                    + "; ".join(leaders)
+                    + ". *Do not compare clean scores across languages because TweetEval, HindiMD, and MahaSent-GT differ in domain and annotation.*"
+                )
         with c2:
-            st.markdown(f"**Perturbation Coverage (All Severities) — {lang_label}**")
-            cov_df = pd.read_csv(cov_csv)
-            st.dataframe(
-                filter_lang(cov_df),
-                width="stretch",
-                hide_index=True,
+            st.markdown(f"**2. Perturbation Coverage (All Severities) — {lang_label}**")
+            cov_sub = cov_df if bench_lang == "All Languages" else cov_df[cov_df["language"] == bench_lang]
+            st.dataframe(format_df(cov_sub), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Share of test tweets modified by each perturbation. At Level 3, Romanization modifies `99.6%` (Hindi) and `100.0%` (Marathi), "
+                "repetition modifies `99.6%–100.0%`, while manual English informal (`19.7%`) and code-mixing (`41.3%`) have lower coverage—small score shifts there must not be read as harmless."
             )
 
-        st.markdown(f"**Severe (Level 3) Degradation — {lang_label}**")
-        sev_df = pd.read_csv(severe_csv)
-        st.dataframe(
-            filter_lang(sev_df),
-            width="stretch",
-            hide_index=True,
-        )
-
-        ms_csv = OUTPUT_DIR / "multiseed_summary.csv"
-        if ms_csv.exists():
-            st.markdown(f"**5-Seed Statistical Uncertainty (Seeds 42–46, LR, SVM & BiLSTM) — {lang_label}**")
-            ms_df = pd.read_csv(ms_csv)
-            ms_sub = filter_lang(ms_df[(ms_df["perturbation"] == "clean") | (ms_df["severity"] == 3)])
-            st.dataframe(ms_sub, width="stretch", hide_index=True)
-
-        flip_csv = OUTPUT_DIR / "prediction_flip_rates.csv"
-        if flip_csv.exists():
-            st.markdown(f"**Level-3 Prediction Flip & Break Rates — {lang_label}**")
-            fl_df = pd.read_csv(flip_csv)
-            st.dataframe(
-                filter_lang(fl_df[fl_df["severity"] == 3]),
-                width="stretch",
-                hide_index=True,
+        # 2. Severe Degradation
+        st.markdown(f"**3. Severe (Level 3) Degradation — {lang_label}**")
+        sev_sub = filter_df(sev_df)
+        st.dataframe(format_df(sev_sub), width="stretch", hide_index=True)
+        if not sev_sub.empty:
+            top_drop = sev_sub.sort_values("absolute_macro_f1_drop", ascending=False).iloc[0]
+            st.caption(
+                f"**Summary:** Degradation = `clean Macro-F1 - perturbed Macro-F1` (positive = drop). "
+                f"Across the current filter, the largest drop is `{top_drop['model']}` on **{top_drop['language']} {top_drop['perturbation']}** "
+                f"(`{top_drop['clean_macro_f1']:.3f}` → `{top_drop['perturbed_macro_f1']:.3f}`, drop `{top_drop['absolute_macro_f1_drop']:.3f}` / `{top_drop['relative_drop_percent']:.1f}%`)."
             )
 
-        pc_csv = OUTPUT_DIR / "per_class_f1_summary.csv"
-        if pc_csv.exists():
-            st.markdown(f"**Per-Class F1 & Predicted Share (Clean vs. Level 3) — {lang_label}**")
-            pc_df = pd.read_csv(pc_csv)
-            pc_sub = filter_lang(pc_df[(pc_df["perturbation"] == "clean") | (pc_df["severity"] == 3)])
-            st.dataframe(pc_sub, width="stretch", hide_index=True)
+        # 3. 5-Seed Statistical Uncertainty
+        if "multiseed" in artifacts:
+            st.markdown(f"**4. 5-Seed Statistical Uncertainty (Seeds 42–46, LR, SVM & BiLSTM) — {lang_label}**")
+            ms_df = artifacts["multiseed"]
+            ms_sub = filter_df(ms_df[(ms_df["perturbation"] == "clean") | (ms_df["severity"] == 3)])
+            st.dataframe(format_df(ms_sub, decimals=4), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Mean Macro-F1, 95% confidence intervals ($t_{0.975,4}=2.776$), and paired $t$-test $p$-values across seeds `42–46`. "
+                "English spelling and repetition drops are statistically significant for LR, SVM, and BiLSTM (`p < 5e-4`), as are BiLSTM Hindi/Marathi spelling, repetition, and Romanization drops (`p <= 0.013`); small single-seed classical gains (e.g., Hindi LR spelling, `p = 0.366`) are noise."
+            )
 
-        hb_csv = OUTPUT_DIR / "hindi_script_breakdown.csv"
-        if hb_csv.exists() and bench_lang in ("All Languages", "Hindi"):
-            st.markdown("**Hindi Test Script-Composition Breakdown (Devanagari-Only vs. Naturally Mixed Latin)**")
-            hb_df = pd.read_csv(hb_csv)
-            st.dataframe(hb_df, width="stretch", hide_index=True)
+        # 4. Prediction Flip & Break Rates
+        if "flips" in artifacts:
+            st.markdown(f"**5. Level-3 Prediction Flip & Break Rates — {lang_label}**")
+            fl_sub = filter_df(artifacts["flips"][artifacts["flips"]["severity"] == 3])
+            st.dataframe(format_df(fl_sub), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** `flip_rate_percent` measures all label changes relative to clean predictions; "
+                "`clean_correct_broken_percent` measures how many cleanly correct predictions fail under Level-3 stress "
+                "(reaching `44.2%–71.3%` under severe Romanization and `35.4%` for BiLSTM / `23.5%` for mBERT under English repetition)."
+            )
 
-        chart_paths = [
-            OUTPUT_DIR / "comparison_clean_macro_f1.png",
-            OUTPUT_DIR / "comparison_romanization_drop.png",
-            OUTPUT_DIR / "comparison_other_perturbations.png",
-            OUTPUT_DIR / "comparison_multiseed_ci.png",
-            OUTPUT_DIR / "comparison_romanization_collapse.png",
-            OUTPUT_DIR / "comparison_flip_rates.png",
-        ]
-        existing_charts = [p for p in chart_paths if p.exists()]
+        # 5. Per-Class F1 & Predicted Share
+        if "per_class" in artifacts:
+            st.markdown(f"**6. Per-Class F1 & Predicted Share (Clean vs. Level 3) — {lang_label}**")
+            pc_sub = filter_df(
+                artifacts["per_class"][(artifacts["per_class"]["perturbation"] == "clean") | (artifacts["per_class"]["severity"] == 3)]
+            )
+            st.dataframe(format_df(pc_sub), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Exposes class collapse hidden by aggregate accuracy. Under Hindi severe Romanization, LR (`99.2%`), mBERT (`90.3%`), "
+                "and MuRIL (`89.9%`) collapse predictions into `neutral` (collapsing positive/negative F1), whereas word-level BiLSTM collapses into `negative` (`97.7%` Hin / `96.8%` Mar)."
+            )
+
+        # 6. Hindi Script Breakdown
+        if "hindi_script" in artifacts and bench_lang in ("All Languages", "Hindi"):
+            st.markdown("**7. Hindi Test Script-Composition Breakdown (Devanagari-Only vs. Naturally Mixed Latin)**")
+            hb_sub = filter_df(artifacts["hindi_script"])
+            st.dataframe(format_df(hb_sub), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** `1,416` of `1,827` HindiMD test tweets (`77.5%`) naturally contain Latin tokens alongside Devanagari, while `411` (`22.5%`) are Devanagari-only. "
+                "Every model scores higher cleanly on naturally mixed tweets (up to `0.740` MuRIL) than Devanagari-only (`0.678`), yet all collapse under synthetic full Romanization."
+            )
+
+        # 7. Qualitative Error Examples
+        if "qualitative" in artifacts:
+            with st.expander("8. Qualitative Failure Examples (Clean-Correct → Severe Perturbed-Wrong)"):
+                ql_sub = filter_df(artifacts["qualitative"])
+                st.dataframe(ql_sub, width="stretch", hide_index=True)
+                st.caption(
+                    "**Summary:** Concrete test tweets that each model classified correctly when clean but misclassified at Level 3, "
+                    "illustrating `Unidecode` consonant-cluster strings (e.g., `sNbhv`), character-repetition OOV breaks, and Marathi negation code-mixing."
+                )
+
+        existing_charts = [(OUTPUT_DIR / fname, title, desc) for fname, title, desc in CHART_INFO if (OUTPUT_DIR / fname).exists()]
         if existing_charts:
             st.divider()
-            st.markdown("**Cross-Language Experiment Visualizations (All Languages)**")
-            st.caption("These pre-rendered summary figures compare all evaluated languages and models together.")
+            st.markdown("**Cross-Language Experiment Visualizations (All Models & Languages)**")
             cols = st.columns(2)
-            for idx, img_path in enumerate(existing_charts):
-                cols[idx % 2].image(str(img_path), width="stretch")
+            for idx, (img_path, chart_title, chart_desc) in enumerate(existing_charts):
+                with cols[idx % 2]:
+                    st.markdown(f"**{chart_title}**")
+                    st.image(str(img_path), width="stretch")
+                    st.caption(chart_desc)
     else:
         st.warning("Verified summary CSVs were not found in `outputs/`. Run the experiment scripts first.")
 
-with st.expander("Method and limitations"):
+with st.expander("Methodology Notes & Limitations"):
     st.markdown(
         """
-        - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced) and class-balanced `LinearSVC` with character TF-IDF (2–4 character n-grams, max 3,000 features, sublinear TF), plus a scratch-trained word-level BiLSTM (`pack_padded_sequence` + validation early stopping), full-split `mBERT` (`bert-base-multilingual-cased`), and full-split `MuRIL` (`google/muril-base-cased` on Hindi & Marathi) in offline scripts.
-        - **Transformer execution:** `mBERT` (English, Hindi, Marathi) and `MuRIL` (Hindi, Marathi) were fine-tuned for 2 epochs (`batch_size=32`, `max_length=128`, `lr=2e-5`, validation Macro-F1 checkpointing) on an NVIDIA RTX 3060 GPU.
-        - **Multi-seed uncertainty:** 5-seed (42–46) 95% CI and paired t-tests cover Logistic Regression, LinearSVC, and BiLSTM; mBERT and MuRIL use seed 42.
-        - **Perturbations:** Synthetic grapheme deletion (`spelling`), grapheme duplication (`repetition`), lexical `code_mixing`, `informal` substitutions, and `romanization` (Unidecode proxy for Hindi and Marathi only).
-        - **Romanization limitation:** Unidecode is an automatic transliteration proxy, not native-speaker-validated Romanization.
-        - **Severity levels:** Level 0 is clean; 1 mild, 2 moderate, 3 severe.
-        - **Decision margins:** The displayed margins are raw classifier decision-function scores, **not** probabilities or calibrated confidence values.
-        - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in source, domain, size, and annotation; cross-language clean scores must not be ranked as language difficulty.
+        - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
+        - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
+        - **Romanization limitation:** `Unidecode` is an automatic transliteration proxy that introduces non-standard consonant clusters and strips emojis; native-speaker-validated Romanization is needed as a follow-up.
+        - **Lexicon limitation:** `code_mixing` and `informal` substitutions rely on small manual lexicons with uneven coverage across languages.
+        - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in domain, size, and annotation; cross-language clean scores must not be ranked.
         """
     )
