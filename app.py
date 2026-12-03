@@ -209,6 +209,11 @@ CHART_INFO = [
         "Limitation #2 Ablation: Word BiLSTM vs. Char-CNN + Word BiLSTM",
         "Subword Char-CNN boosts Hindi clean Macro-F1 (+0.042) and Hindi repetition resilience (+0.271), while Marathi shows train-size trade-offs.",
     ),
+    (
+        "comparison_human_eval.png",
+        "Blinded Human Evaluation (n = 90: English, Hindi, Marathi)",
+        "90% of perturbed tweets score >= 4/5 on semantic preservation (4.29/5 mean), while blinded sentiment agreement jumps from 41.7% (Unidecode) to 87.5% (Phonetic Romanization).",
+    ),
 ]
 
 
@@ -314,6 +319,8 @@ def load_offline_artifacts():
         "phonetic_ms": "phonetic_romanization_multiseed.csv",
         "lexicon_exp": "lexicon_expansion_comparison.csv",
         "charword": "char_word_bilstm_comparison.csv",
+        "human_lang": "human_eval_by_language.csv",
+        "human_pert": "human_eval_by_perturbation.csv",
     }
     for key, fname in files.items():
         path = OUTPUT_DIR / fname
@@ -1051,6 +1058,25 @@ with tab_bench:
                 "jumps `+0.271` (`0.299` → `0.570`), yet Marathi clean/code-mixed scores drop (`0.638` → `0.603`) due to smaller clean Devanagari-only training variety."
             )
 
+        # 11. Blinded Human Evaluation Results
+        if "human_lang" in artifacts and "human_pert" in artifacts:
+            st.divider()
+            st.markdown("**12. Blinded Native-Speaker Human Evaluation (`n = 90` Paired Items)**")
+            hl_col, hp_col = st.columns(2)
+            with hl_col:
+                hl_df = artifacts["human_lang"]
+                if bench_lang != "All Languages":
+                    hl_df = hl_df[hl_df["language"].isin([bench_lang, "All Languages"])]
+                st.dataframe(format_df(hl_df), width="stretch", hide_index=True)
+            with hp_col:
+                st.dataframe(format_df(artifacts["human_pert"]), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Blinded scoring across `90` Level-3 items (`30` English, `30` Hindi, `30` Marathi) confirms high semantic preservation "
+                "(`4.29 / 5` mean; `90.0%` $\\ge 4$) and `71.1%` blinded human–gold sentiment match (`0.711` Macro-F1, $\\kappa=0.55$). Critically, "
+                "blinded human sentiment match on `Unidecode` Romanization drops to `41.7%` ($\\kappa=0.18$), whereas `Phonetic` Romanization reaches "
+                "`87.5%` ($\\kappa=0.79$)—matching MuRIL's recovery (`0.290` → `0.591` Hindi)."
+            )
+
         existing_charts = [(OUTPUT_DIR / fname, title, desc) for fname, title, desc in CHART_INFO if (OUTPUT_DIR / fname).exists()]
         if existing_charts:
             st.divider()
@@ -1070,7 +1096,7 @@ with st.expander("Methodology Notes & Limitations"):
         - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
         - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
         - **Romanization ablation (Limitation #4 addressed):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation ([run_phonetic_romanization_comparison.py](run_phonetic_romanization_comparison.py)) shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still fail similarly (`0.161–0.258` Hindi). Native-speaker validation can be run directly using our blinded 90-item sheet (`outputs/human_eval_sheet.csv`).
-        - **Lexicon & Subword BiLSTM ablations (Limitations #2 & #5 addressed):** Follow-up experiments in [run_lexicon_expansion_comparison.py](run_lexicon_expansion_comparison.py) (boosting English informal coverage from `19.7%` to `81.1%`) and [run_char_word_bilstm.py](run_char_word_bilstm.py) (`Char-CNN + Word BiLSTM`) quantify coverage sensitivity and subword OOV mitigation while keeping the 212 primary conditions untouched.
+        - **Synthetic perturbation validation (`n = 90` blinded human evaluation):** Completed human scoring ([analyze_human_eval.py](analyze_human_eval.py)) on [human_eval_scored.csv](outputs/human_eval_scored.csv) yields `4.29 / 5` semantic preservation (`90.0%` $\\ge 4$), `71.1%` blinded gold-label match (`0.711` Macro-F1, $\\kappa=0.55$), and demonstrates that humans reach `87.5%` agreement on Phonetic Romanization ($\\kappa=0.79$) vs. `41.7%` on Unidecode ($\\kappa=0.18$).
         - **Dataset comparability:** TweetEval (English), HindiMD (Hindi), and MahaSent-GT (Marathi) differ in domain, size, and annotation; cross-language clean scores must not be ranked.
         """
     )

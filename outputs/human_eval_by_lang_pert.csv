@@ -1,0 +1,17 @@
+language,perturbation,n_items,mean_semantic_preserved,mean_naturalness,gold_match_accuracy
+English,informal_expanded,7,4.857142857142857,4.428571428571429,0.8571428571428571
+English,repetition,8,4.625,3.375,0.75
+English,spelling,8,4.75,4.125,0.75
+English,code_mixing_expanded,7,4.428571428571429,3.857142857142857,0.42857142857142855
+Hindi,romanization_phonetic,8,3.5,2.625,0.875
+Hindi,repetition,4,3.75,2.75,0.5
+Hindi,code_mixing_expanded,4,4.5,4.0,0.5
+Hindi,romanization,6,3.8333333333333335,3.0,0.5
+Hindi,informal_expanded,4,4.25,3.5,1.0
+Hindi,spelling,4,5.0,5.0,1.0
+Marathi,code_mixing_expanded,4,3.75,3.0,1.0
+Marathi,spelling,4,5.0,5.0,0.5
+Marathi,informal_expanded,4,4.0,3.5,0.75
+Marathi,repetition,4,5.0,4.0,0.75
+Marathi,romanization,6,4.0,3.0,0.3333333333333333
+Marathi,romanization_phonetic,8,3.75,2.875,0.875
