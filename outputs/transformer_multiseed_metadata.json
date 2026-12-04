@@ -1,0 +1,14 @@
+{
+  "purpose": "3-seed (42, 43, 44) uncertainty and 95% CI evaluation for mBERT and MuRIL",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "models": [
+    "mbert",
+    "muril"
+  ],
+  "includes_phonetic_romanization_level3": true,
+  "duration_seconds": 0.7
+}

@@ -214,6 +214,11 @@ CHART_INFO = [
         "Blinded Human Evaluation (n = 90: English, Hindi, Marathi)",
         "90% of perturbed tweets score >= 4/5 on semantic preservation (4.29/5 mean), while blinded sentiment agreement jumps from 41.7% (Unidecode) to 87.5% (Phonetic Romanization).",
     ),
+    (
+        "comparison_transformer_multiseed_ci.png",
+        "Transformer 3-Seed (42–44) Mean & 95% CIs (mBERT & MuRIL)",
+        "Confirms consistent mBERT English drops (p <= 0.0005), MuRIL Marathi code-mixing invariance (p = 0.527), and MuRIL Hindi Phonetic recovery (0.623 vs. 0.260 mBERT).",
+    ),
 ]
 
 
@@ -321,6 +326,7 @@ def load_offline_artifacts():
         "charword": "char_word_bilstm_comparison.csv",
         "human_lang": "human_eval_by_language.csv",
         "human_pert": "human_eval_by_perturbation.csv",
+        "tr_ms": "transformer_multiseed_summary.csv",
     }
     for key, fname in files.items():
         path = OUTPUT_DIR / fname
@@ -1077,6 +1083,20 @@ with tab_bench:
                 "`87.5%` ($\\kappa=0.79$)—matching MuRIL's recovery (`0.290` → `0.591` Hindi)."
             )
 
+        # 12. Transformer 3-Seed Uncertainty (Seeds 42-44, mBERT & MuRIL)
+        if "tr_ms" in artifacts:
+            st.divider()
+            st.markdown(f"**13. Transformer 3-Seed Uncertainty (Seeds 42–44, mBERT & MuRIL) — {lang_label}**")
+            tr_df = filter_df(artifacts["tr_ms"])
+            tr_sub = tr_df[(tr_df["perturbation"] == "clean") | (tr_df["severity"] == 3)]
+            st.dataframe(format_df(tr_sub, decimals=4), width="stretch", hide_index=True)
+            st.caption(
+                "**Summary:** Clean 3-seed baselines (`mBERT`: Eng `0.655`, Hin `0.701`, Mar `0.716`; `MuRIL`: Hin `0.725`, Mar `0.755`). "
+                "`mBERT` English spelling (`0.050 ± 0.005`, `p = 0.0005`) and repetition (`0.071 ± 0.006`, `p = 0.0004`) drops are tightly significant, "
+                "`MuRIL` Marathi `code_mixing` (`0.003 ± 0.014`, `p = 0.527`) is statistically invariant across seeds, and `MuRIL` consistently recovers under "
+                "Hindi Phonetic Romanization (`0.623 ± 0.074` vs. `mBERT` `0.260 ± 0.154`)."
+            )
+
         existing_charts = [(OUTPUT_DIR / fname, title, desc) for fname, title, desc in CHART_INFO if (OUTPUT_DIR / fname).exists()]
         if existing_charts:
             st.divider()
@@ -1094,7 +1114,7 @@ with st.expander("Methodology Notes & Scope"):
     st.markdown(
         """
         - **Executed models:** One-vs-Rest Logistic Regression (`liblinear`, balanced), class-balanced `LinearSVC`, word-level BiLSTM (`pack_padded_sequence`, `regex` NFC tokenizer, validation early stopping), `mBERT` (`bert-base-multilingual-cased`), and `MuRIL` (`google/muril-base-cased` on Hindi & Marathi).
-        - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; `mbert` and `muril` use seed `42`.
+        - **Multi-seed uncertainty:** 5-seed (`42–46`) 95% CIs and paired $t$-tests cover `logreg`, `svm`, and `bilstm`; 3-seed (`42–44`) 95% CIs cover `mbert` and `muril` across all languages (including Phonetic Romanization Level 3).
         - **Romanization ablation (`run_phonetic_romanization_comparison.py`):** While the 212-condition baseline uses `Unidecode` (which strips emojis and outputs consonant-cluster strings like `sNbhv`), our phonetic schwa-aware ablation shows `MuRIL` recovers from `0.290` to `0.591` on Hindi (`+0.302`) and `0.523` to `0.631` on Marathi (`+0.108`), whereas non-transliteration models (`LR`, `SVM`, `BiLSTM`, `mBERT`) still collapse (`0.161–0.258` Hindi).
         - **Lexicon & Subword BiLSTM ablations (`run_lexicon_expansion_comparison.py`, `run_char_word_bilstm.py`):** Corpus-frequency lexicon expansion boosts English `informal` coverage (`19.7%` → `81.1%`) and confirms `MuRIL` invariance on Marathi (`0.008` drop); `Char-CNN + Word BiLSTM` cuts Hindi character-repetition degradation by `+0.271`.
         - **Blinded human validation (`n = 90`, `analyze_human_eval.py`):** Scoring [human_eval_scored.csv](outputs/human_eval_scored.csv) yields `4.29 / 5` semantic preservation (`90.0%` $\\ge 4$), `71.1%` gold-label match (`0.711` Macro-F1, $\\kappa=0.55$), and `87.5%` agreement on Phonetic Romanization ($\\kappa=0.79$) vs. `41.7%` on Unidecode ($\\kappa=0.18$).
